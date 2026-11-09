@@ -10,15 +10,20 @@ export interface LegalPortalDoc {
   label: string;
 }
 
-/** The 5 documents in the portal, in tab order. Shared between every
- * page so the tab bar is identical everywhere and adding a 6th document
- * later is a one-line change. */
+/** The documents in the portal, in tab order. Shared between every
+ * page so the tab bar is identical everywhere and adding another
+ * document later is a one-line change. */
 export const LEGAL_PORTAL_DOCS: LegalPortalDoc[] = [
-  { slug: "terms", label: "B2B Terms of Service" },
+  { slug: "terms", label: "Customer Terms" },
+  { slug: "website-terms", label: "Website Terms" },
   { slug: "privacy", label: "Privacy Policy" },
+  { slug: "driver-privacy", label: "Driver Privacy Notice" },
+  { slug: "driver-terms", label: "Driver App Terms" },
   { slug: "dpa", label: "Data Processing Addendum" },
   { slug: "telematics", label: "Telematics & GPS Policy" },
-  { slug: "refund-policy", label: "Refund & Data Purge" },
+  { slug: "acceptable-use", label: "Acceptable Use" },
+  { slug: "cookies", label: "Cookies" },
+  { slug: "refund-policy", label: "Refunds & Cancellation" },
   { slug: "delete-account", label: "Delete Your Account" },
 ];
 
@@ -27,15 +32,15 @@ export interface LegalPortalSection {
   label: string;
 }
 
-/** Shared shell for the 5-document legal portal: top tab bar across
- * documents, a sticky scroll-spy table of contents for the current
- * document's own numbered sections, and Print/Download actions.
+/** Shared shell for the legal portal: top tab bar across documents, a
+ * sticky scroll-spy table of contents for the current document's own
+ * numbered sections, and Print/Download actions.
  *
  * "Continuous scroll" is within ONE document (children renders straight
- * down the page, TOC tracks scroll position) — the 5 documents
- * themselves stay separate routes, switched via the top tabs, since a
- * single page combining all 5 would make each one harder to cite/link
- * to individually (exactly what a legal document needs to avoid). */
+ * down the page, TOC tracks scroll position) — the documents themselves
+ * stay separate routes, switched via the top tabs, since a single page
+ * combining them all would make each one harder to cite/link to
+ * individually (exactly what a legal document needs to avoid). */
 export function LegalPortalShell({
   activeSlug,
   title,
@@ -95,7 +100,7 @@ export function LegalPortalShell({
   return (
     <section className="py-16 sm:py-20 print:py-0">
       <Container>
-        {/* Top tab bar — switches between the 5 documents */}
+        {/* Top tab bar — switches between the documents */}
         <div className="flex flex-wrap gap-2 border-b border-border pb-4 print:hidden">
           {LEGAL_PORTAL_DOCS.map((doc) => (
             <Link

@@ -36,29 +36,110 @@ export const PRICING: Record<Tier, PlanPricing> = {
  * the same number as plain text, so change those too if this changes. */
 export const TRIAL_DAYS = 120;
 
-/** Fleet-size picker on the pricing page. */
-export const DRIVERS = { min: 1, max: 100, initial: 10, maxTyped: 5000 } as const;
+/** The label on every button that sends someone to the sign-up form. */
+export const TRIAL_CTA = `Start ${TRIAL_DAYS} Day Free Trial`;
 
-export const hasPublishedPrices = Object.values(PRICING).some((p) => p.perDriverMonthly !== null);
+/** Fleet-size entry on the pricing cards. Any whole number can be typed, up to `maxDigits` digits;
+ * the slider is the quick way to get near it. */
+export const DRIVERS = { min: 1, initial: 10, maxDigits: 7 } as const;
 
-const toPence = (n: number) => Math.round(n * 100) / 100;
+/** The slider has 1,000 positions. The first fifth is one driver per step (1 to 20, where every single driver
+ * matters), and the rest is logarithmic up to `max`, so a fleet of 3,500 is as easy to reach as one of 12.
+ * Typing is how you reach an exact number; typing beyond `max` is fine, the slider just stays at its end. */
+export const SLIDER = {
+  steps: 1000,
+  linearUntil: 20,
+  linearSteps: 200,
+  max: 5000,
+  /** Where the labels under the slider sit. */
+  ticks: [1, 20, 100, 1000, 5000],
+} as const;
 
-/** Price for one month of a plan at a given fleet size, or `null` when the plan has no published price. */
-export function monthlyPrice(tier: Tier, drivers: number): number | null {
-  const { perDriverMonthly, freeDrivers, minBilledDrivers } = PRICING[tier];
-  if (perDriverMonthly === null) return null;
-  const billed = Math.max(minBilledDrivers, Math.max(0, drivers - freeDrivers));
-  return toPence(billed * perDriverMonthly);
+/** Slider position to a fleet size. Large sizes are rounded to a tidy figure (nearest 5, 10 or 50) so dragging
+ * doesn't land on 1,847. */
+export function driversFromSlider(position: number): number {
+  const p = Math.min(SLIDER.steps, Math.max(0, position));
+  if (p <= SLIDER.linearSteps) {
+    return Math.round(DRIVERS.min + (p / SLIDER.linearSteps) * (SLIDER.linearUntil - DRIVERS.min));
+  }
+  const raw = SLIDER.linearUntil * Math.pow(SLIDER.max / SLIDER.linearUntil, (p - SLIDER.linearSteps) / (SLIDER.steps - SLIDER.linearSteps));
+  const tidy = raw < 100 ? Math.round(raw) : raw < 500 ? Math.round(raw / 5) * 5 : raw < 1000 ? Math.round(raw / 10) * 10 : Math.round(raw / 50) * 50;
+  return Math.min(SLIDER.max, Math.max(SLIDER.linearUntil, tidy));
 }
 
-/** Price for a whole year billed annually, with the plan's annual deal applied. */
-export function yearlyPrice(tier: Tier, drivers: number): number | null {
-  const monthly = monthlyPrice(tier, drivers);
-  if (monthly === null) return null;
-  const { annual } = PRICING[tier];
-  const months =
-    annual.kind === "monthsFree" ? 12 - annual.months : annual.kind === "percentOff" ? 12 * (1 - annual.percent / 100) : 12;
-  return toPence(monthly * months);
+/** Fleet size to a slider position (the inverse of the above; sizes beyond the end sit at the end). */
+export function sliderFromDrivers(drivers: number): number {
+  const d = Math.min(SLIDER.max, Math.max(DRIVERS.min, drivers));
+  if (d <= SLIDER.linearUntil) {
+    return Math.round(((d - DRIVERS.min) / (SLIDER.linearUntil - DRIVERS.min)) * SLIDER.linearSteps);
+  }
+  return Math.round(
+    SLIDER.linearSteps +
+      (SLIDER.steps - SLIDER.linearSteps) * (Math.log(d / SLIDER.linearUntil) / Math.log(SLIDER.max / SLIDER.linearUntil)),
+  );
+}
+
+/** Master switch for showing prices on the site. While it is `false` the pricing page keeps every plan and
+ * feature but shows "Contact us" instead of any price, fleet-size entry or billing toggle, so prospects get in
+ * touch for a quote. The numbers in PRICING above are kept, so setting this to `true` brings the priced page back. */
+export const SHOW_PRICES = false;
+
+export const hasPublishedPrices = SHOW_PRICES && Object.values(PRICING).some((p) => p.perDriverMonthly !== null);
+
+/** Every step of one plan's price at one fleet size. All money is in whole pence (integers), so
+ * totals are exact: no floating point drift, however large the fleet. */
+export interface Breakdown {
+  drivers: number;
+  /** Drivers covered by the plan's free allowance. */
+  freeCovered: number;
+  /** Drivers actually charged for, after the free allowance and any plan minimum. */
+  billedDrivers: number;
+  /** True when the plan's minimum raised the billed count above what the fleet size alone would give. */
+  minimumApplied: boolean;
+  minBilledDrivers: number;
+  ratePence: number;
+  /** billedDrivers x rate: one month's price. */
+  monthlyPence: number;
+  /** monthly x 12: a year at monthly billing. */
+  yearBeforeDealPence: number;
+  dealLabel: string | null;
+  dealSavingPence: number;
+  /** The year's price billed annually, with the annual deal applied. */
+  yearlyPence: number;
+}
+
+export function breakdown(tier: Tier, driversInput: number): Breakdown | null {
+  const { perDriverMonthly, freeDrivers, minBilledDrivers, annual } = PRICING[tier];
+  if (perDriverMonthly === null) return null;
+
+  const drivers = Math.max(0, Math.floor(driversInput));
+  const freeCovered = Math.min(drivers, freeDrivers);
+  const overFree = drivers - freeCovered;
+  const billedDrivers = Math.max(minBilledDrivers, overFree);
+  const ratePence = Math.round(perDriverMonthly * 100);
+
+  const monthlyPence = billedDrivers * ratePence;
+  const yearBeforeDealPence = monthlyPence * 12;
+  const dealSavingPence =
+    annual.kind === "percentOff"
+      ? Math.round((yearBeforeDealPence * annual.percent) / 100)
+      : annual.kind === "monthsFree"
+        ? monthlyPence * annual.months
+        : 0;
+
+  return {
+    drivers,
+    freeCovered,
+    billedDrivers,
+    minimumApplied: minBilledDrivers > 0 && minBilledDrivers > overFree,
+    minBilledDrivers,
+    ratePence,
+    monthlyPence,
+    yearBeforeDealPence,
+    dealLabel: annualDealLabel(tier),
+    dealSavingPence,
+    yearlyPence: yearBeforeDealPence - dealSavingPence,
+  };
 }
 
 /** Short label for the annual deal, or `null` when there isn't one. */
@@ -69,21 +150,34 @@ export function annualDealLabel(tier: Tier): string | null {
   return null;
 }
 
-/** "First 5 drivers free, then £3.00 per driver" / "£9.00 per driver" / "£15.00 per driver, minimum 50 drivers". */
+/** "First 5 drivers free, then £2.00 per driver" / "£6.00 per driver" / "£10.00 per driver, minimum 50 drivers". */
 export function rateLine(tier: Tier): string | null {
   const { perDriverMonthly, freeDrivers, minBilledDrivers } = PRICING[tier];
   if (perDriverMonthly === null) return null;
-  const rate = `${formatGBP(perDriverMonthly, true)} per driver`;
+  const rate = `${formatPence(Math.round(perDriverMonthly * 100), true)} per driver`;
   if (freeDrivers > 0) return `First ${freeDrivers} drivers free, then ${rate}`;
   return minBilledDrivers > 0 ? `${rate}, minimum ${minBilledDrivers} drivers` : rate;
 }
 
-export function formatGBP(amount: number, alwaysPence = false): string {
-  const pence = alwaysPence || !Number.isInteger(amount);
+/** The biggest annual saving on offer across the plans, as a whole percentage (0 when there's none). */
+export function maxAnnualSavingPercent(): number {
+  return Math.round(
+    Math.max(
+      0,
+      ...Object.values(PRICING).map(({ annual }) =>
+        annual.kind === "percentOff" ? annual.percent : annual.kind === "monthsFree" ? (annual.months / 12) * 100 : 0,
+      ),
+    ),
+  );
+}
+
+/** Pounds from whole pence. Whole-pound amounts drop the ".00" unless `alwaysPence` is set. */
+export function formatPence(pence: number, alwaysPence = false): string {
+  const showPence = alwaysPence || pence % 100 !== 0;
   return new Intl.NumberFormat("en-GB", {
     style: "currency",
     currency: "GBP",
-    minimumFractionDigits: pence ? 2 : 0,
+    minimumFractionDigits: showPence ? 2 : 0,
     maximumFractionDigits: 2,
-  }).format(amount);
+  }).format(pence / 100);
 }

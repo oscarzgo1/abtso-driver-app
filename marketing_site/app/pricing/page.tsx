@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Container } from "@/components/Container";
 import { SectionHeader } from "@/components/SectionHeader";
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
   title: "Pricing",
   description: hasPublishedPrices
     ? `Tachyo pricing per driver, per month, with a ${TRIAL_DAYS} day free trial and no contract. Pick a plan and your fleet size to see exactly what you'd pay.`
-    : "Tachyo pricing, built around your fleet size. Talk to us for a plan and quote.",
+    : `Tachyo plans and everything each one includes, with a ${TRIAL_DAYS} day free trial. Pricing is built around your fleet size, so talk to us for a quote.`,
 };
 
 export default function PricingPage() {
@@ -25,7 +26,7 @@ export default function PricingPage() {
             subtitle={
               hasPublishedPrices
                 ? `Priced per driver, per month, with a ${TRIAL_DAYS} day free trial and no contract. Choose your fleet size and see exactly what each plan costs. Running multiple depots or need something bespoke? Talk to us.`
-                : "Every haulage operation is different — pricing is quoted against your fleet size and the modules you need, not a one-size-fits-all number. Talk to us and we'll put a plan together."
+                : `Every haulage operation is different — pricing is quoted against your fleet size and the plan you need, not a one-size-fits-all number. Compare what each plan includes, then talk to us and we'll put a quote together. Every plan starts with a ${TRIAL_DAYS} day free trial.`
             }
           />
         </Container>
@@ -36,6 +37,16 @@ export default function PricingPage() {
           <Reveal>
             <PricingTable />
           </Reveal>
+          <p className="mx-auto mt-8 max-w-2xl text-center text-xs leading-relaxed text-charcoal-light">
+            {hasPublishedPrices && "Prices are per active driver, per month. "}Monthly plans are billed
+            monthly and charged automatically to your payment method, with no minimum term and
+            cancellation at any time; annual plans are paid for the full 12 months in advance. Nothing
+            is charged during the free trial. Plans are for businesses and are governed by our{" "}
+            <Link href="/legal/terms" className="underline hover:text-brand-red">
+              Customer Terms
+            </Link>
+            .
+          </p>
         </Container>
       </section>
 

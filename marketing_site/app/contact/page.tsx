@@ -6,11 +6,11 @@ import { ContactForm } from "@/components/ContactForm";
 import { Button } from "@/components/Button";
 import { APP_URL } from "@/lib/config";
 import { Reveal } from "@/components/Reveal";
+import { TRIAL_DAYS } from "@/lib/pricing";
 
 export const metadata: Metadata = {
-  title: "Request Access",
-  description:
-    "Request access to Tachyo. We'll walk you through the platform against your own fleet, then set up your company's account.",
+  title: "Start Your Free Trial",
+  description: `Start your ${TRIAL_DAYS} day free trial of Tachyo. We'll walk you through the platform against your own fleet, then set up your company's account.`,
 };
 
 const STEPS = [
@@ -26,7 +26,7 @@ export default function ContactPage() {
       <Container>
         <SectionHeader
           align="left"
-          kicker="Request Access"
+          kicker={`${TRIAL_DAYS} Day Free Trial`}
           title="Let's Look at Your Fleet, Not a Demo Dataset"
           subtitle="Tachyo accounts are set up by our team — there's no anonymous sign-up. Tell us a bit about your operation and we'll walk you through the platform, then create your company's login."
         />

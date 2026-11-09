@@ -9,6 +9,16 @@ const nextConfig: NextConfig = {
     // for those; 75 stays in the list as the default for everything else.
     qualities: [75, 90],
   },
+  async headers() {
+    return [
+      {
+        // The video files are versioned by name (…-v1.mp4), so a returning visitor can keep them
+        // for a year and start playback straight from cache. Ship a new version under a new name.
+        source: "/video/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
+  },
   async rewrites() {
     return {
       // pricing.tachyo.co.uk is served by this same project: its root shows

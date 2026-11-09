@@ -2,6 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { Container } from "./Container";
 import { APP_URL, REQUEST_ACCESS_PATH, SITE_TAGLINE } from "@/lib/config";
+import { TRIAL_DAYS } from "@/lib/pricing";
+import { COMPANY } from "@/lib/legal";
 
 const COLUMNS = [
   {
@@ -9,7 +11,7 @@ const COLUMNS = [
     links: [
       { href: "/features", label: "Features" },
       { href: "/pricing", label: "Pricing" },
-      { href: REQUEST_ACCESS_PATH, label: "Request Access" },
+      { href: REQUEST_ACCESS_PATH, label: `${TRIAL_DAYS} Day Free Trial` },
       { href: APP_URL, label: "Client Login", external: true },
     ],
   },
@@ -23,10 +25,12 @@ const COLUMNS = [
   {
     title: "Legal",
     links: [
+      { href: "/legal/terms", label: "Customer Terms" },
       { href: "/legal/privacy", label: "Privacy Policy" },
-      { href: "/legal/terms", label: "Terms of Service" },
+      { href: "/legal/driver-privacy", label: "Driver Privacy Notice" },
       { href: "/legal/dpa", label: "Data Processing Addendum" },
       { href: "/legal/cookies", label: "Cookie Policy" },
+      { href: "/legal", label: "All legal documents" },
     ],
   },
 ];
@@ -86,6 +90,13 @@ export function Footer() {
           </p>
           <p className="text-xs text-charcoal-light">Built for UK haulage operators.</p>
         </div>
+        {/* Statutory company details — shown once they are filled in lib/legal.ts. */}
+        {COMPANY.legalName && COMPANY.companyNumber && COMPANY.registeredOffice && (
+          <p className="mt-4 text-xs text-charcoal-light">
+            Tachyo is a trading name of {COMPANY.legalName}, registered in England and Wales, company
+            number {COMPANY.companyNumber}. Registered office: {COMPANY.registeredOffice}.
+          </p>
+        )}
       </Container>
     </footer>
   );

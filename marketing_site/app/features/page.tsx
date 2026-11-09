@@ -6,6 +6,7 @@ import { Button } from "@/components/Button";
 import { Reveal } from "@/components/Reveal";
 import { BenefitsTimeline } from "@/components/BenefitsTimeline";
 import { FeatureModulesSlideshow } from "@/components/FeatureModulesSlideshow";
+import { TRIAL_CTA } from "@/lib/pricing";
 
 export const metadata: Metadata = {
   title: "Platform",
@@ -81,7 +82,7 @@ export default function FeaturesPage() {
             See it running against your own fleet.
           </h2>
           <Button href="/contact" size="lg">
-            Request Access <ArrowRight size={18} />
+            {TRIAL_CTA} <ArrowRight size={18} />
           </Button>
         </Container>
       </section>

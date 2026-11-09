@@ -8,6 +8,7 @@ import { motion } from "motion/react";
 import { Container } from "./Container";
 import { Button } from "./Button";
 import { APP_URL, REQUEST_ACCESS_PATH } from "@/lib/config";
+import { TRIAL_CTA } from "@/lib/pricing";
 
 const NAV_LINKS = [
   { href: "/", label: "Platform" },
@@ -78,7 +79,9 @@ export function Header() {
               Client Login
             </a>
             <Button href={REQUEST_ACCESS_PATH} variant="primary" size="md">
-              Request Access
+              {/* The bar is tight between tablet and desktop width, so the short form covers that range. */}
+              <span className="lg:hidden">Free Trial</span>
+              <span className="hidden lg:inline">{TRIAL_CTA}</span>
             </Button>
           </div>
 
@@ -122,7 +125,7 @@ export function Header() {
               ))}
               <div className="mt-3 flex flex-col gap-2 border-t border-border pt-4">
                 <Button href={REQUEST_ACCESS_PATH} variant="primary">
-                  Request Access
+                  {TRIAL_CTA}
                 </Button>
                 <Button href={APP_URL} variant="secondary" external>
                   Client Login

@@ -1,55 +1,46 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Clock, ShieldCheck, Smartphone } from "lucide-react";
 import { Container } from "@/components/Container";
 import { SectionHeader } from "@/components/SectionHeader";
 import { Button } from "@/components/Button";
 import { HeroGlow } from "@/components/HeroGlow";
-import { TextBlurIn } from "@/components/TextBlurIn";
+import { HeroSection } from "@/components/HeroSection";
 import { Reveal } from "@/components/Reveal";
 import { CarrierLogos } from "@/components/CarrierLogos";
-import { ProblemFixSlideshow } from "@/components/ProblemFixSlideshow";
+import { PlatformVideo } from "@/components/PlatformVideo";
 import { DriverJourneyDemo } from "@/components/DriverJourneyDemo";
 import { PlatformOverview } from "@/components/PlatformOverview";
 import { TestimonialsMarquee } from "@/components/TestimonialsMarquee";
 import { REQUEST_ACCESS_PATH } from "@/lib/config";
+import { TRIAL_CTA, TRIAL_DAYS } from "@/lib/pricing";
 
 export default function HomePage() {
   return (
     <>
       {/* ── Hero ─────────────────────────────────────────────── */}
-      <section id="platform" className="relative overflow-hidden border-b border-border bg-white">
+      <div className="relative isolate overflow-hidden border-b border-border bg-white">
         <HeroGlow />
-        <Container className="flex flex-col items-center gap-7 py-20 text-center lg:py-28">
-          <Reveal>
-            <span className="w-fit rounded-full bg-brand-red-light px-4 py-1.5 text-xs font-bold uppercase tracking-wide text-brand-red">
-              Real Numbers From a Real Fleet
-            </span>
-          </Reveal>
-          <h1 className="max-w-4xl text-5xl font-black leading-[1.05] tracking-tight text-charcoal sm:text-6xl lg:text-7xl">
-            <TextBlurIn>Your trucks are moving.</TextBlurIn>{" "}
-            <TextBlurIn delay={0.35} className="text-brand-red">
-              Is your margin?
-            </TextBlurIn>
-          </h1>
-          <Reveal delay={0.15}>
-            <p className="max-w-2xl text-lg leading-relaxed text-charcoal-mid sm:text-xl">
-              Idle stops, rushed checks and missing proof of delivery all
-              cost real money — and most fleets only find out at month-end.
-              Tachyo catches every one the moment it happens, through the
-              phone your drivers already carry.
-            </p>
-          </Reveal>
-          <Reveal delay={0.25}>
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <Button href={REQUEST_ACCESS_PATH} size="lg">
-                Request Access <ArrowRight size={18} />
-              </Button>
-              <Button href="/features" variant="secondary" size="lg">
-                Explore the Platform
-              </Button>
-            </div>
-          </Reveal>
-        </Container>
-      </section>
+        <HeroSection
+          id="platform"
+          title="Your trucks are moving."
+          animatedTexts={["Is your margin?", "Is fuel adding up?", "Are checks rushed?", "Is proof on file?"]}
+          subtitle="Idle stops, rushed checks and missing proof of delivery all cost real money — and most fleets only find out at month-end. Tachyo catches every one the moment it happens, through the phone your drivers already carry."
+          infoBadgeText="Real Numbers From a Real Fleet"
+          primaryCta={{
+            href: REQUEST_ACCESS_PATH,
+            label: (
+              <>
+                {TRIAL_CTA} <ArrowRight size={18} />
+              </>
+            ),
+          }}
+          secondaryCta={{ href: "/features", label: "Explore the Platform" }}
+          trustPoints={[
+            { icon: <Clock size={16} strokeWidth={2.25} />, label: `${TRIAL_DAYS} day free trial` },
+            { icon: <ShieldCheck size={16} strokeWidth={2.25} />, label: "No contract" },
+            { icon: <Smartphone size={16} strokeWidth={2.25} />, label: "No hardware to fit" },
+          ]}
+        />
+      </div>
 
       {/* ── Platform overview: every module, before any further scrolling ── */}
       <section className="border-b border-border bg-bg-alt py-16 sm:py-20">
@@ -77,11 +68,18 @@ export default function HomePage() {
         </Container>
       </section>
 
-      {/* ── Problem → Fix slideshow ───────────────────────────── */}
+      {/* ── The costs, and the fix: 15 second overview video ──── */}
       <section className="bg-white py-20 sm:py-28">
-        <Container>
+        <Container className="flex flex-col items-center gap-12">
           <Reveal>
-            <ProblemFixSlideshow />
+            <SectionHeader
+              kicker="See It in 15 Seconds"
+              title="Every Haulage Business Runs Into These Costs"
+              subtitle="Idle drivers, loads delivered but never billed, Working Time breaches and lapsed MOTs hide in the gaps between systems. Watch Tachyo put all of it on one screen, live."
+            />
+          </Reveal>
+          <Reveal className="w-full">
+            <PlatformVideo />
           </Reveal>
         </Container>
       </section>
@@ -103,15 +101,8 @@ export default function HomePage() {
       </section>
 
       {/* ── Testimonials ──────────────────────────────────────── */}
-      <section className="bg-white py-20 sm:py-28">
-        <Container className="flex flex-col items-center gap-12">
-          <Reveal>
-            <SectionHeader
-              kicker="What Operators Say"
-              title="Built Around How Fleets Actually Run"
-              subtitle="From the dispatch desk to the workshop floor, here is what teams say once Tachyo is live."
-            />
-          </Reveal>
+      <section className="bg-white py-16 sm:py-20">
+        <Container>
           <Reveal className="w-full">
             <TestimonialsMarquee />
           </Reveal>
@@ -143,7 +134,7 @@ export default function HomePage() {
           </Reveal>
           <Reveal delay={0.2}>
             <Button href={REQUEST_ACCESS_PATH} size="lg" className="mt-2">
-              Request Access <ArrowRight size={18} />
+              {TRIAL_CTA} <ArrowRight size={18} />
             </Button>
           </Reveal>
         </Container>

@@ -1,137 +1,140 @@
 import type { Metadata } from "next";
-import { LegalPortalShell, LegalClause, UnreviewedDraftNotice, type LegalPortalSection } from "@/components/LegalPortal";
+import { LegalPortalShell, LegalClause, type LegalPortalSection } from "@/components/LegalPortal";
+import { LegalLink, LegalList, MailLink } from "@/components/LegalBlocks";
+import { FILE_RETENTION_MONTHS, LEGAL_UPDATED } from "@/lib/legal";
+import { TRIAL_DAYS } from "@/lib/pricing";
 
 export const metadata: Metadata = {
-  title: "Refund & Data Purge Policy",
-  description: "The money-back guarantee on paid plans, and what happens to your data after cancellation or termination.",
+  title: "Refunds & Cancellation",
+  description:
+    "How to cancel Tachyo, when refunds are given, and what happens to your data after cancellation.",
 };
 
 const sections: LegalPortalSection[] = [
-  { id: "trial-vs-refund", label: "1. Free trial vs. this policy" },
-  { id: "money-back", label: "2. 14-day money-back guarantee" },
-  { id: "refund-processing", label: "3. Refund processing" },
-  { id: "cessation", label: "4. Cessation of processing" },
-  { id: "export-window", label: "5. 14-day export window" },
-  { id: "purge", label: "6. Automated cryptographic purge" },
-  { id: "certificate", label: "7. Certificate of destruction" },
+  { id: "trial", label: "1. Free trial" },
+  { id: "cancel", label: "2. Cancelling" },
+  { id: "money-back", label: "3. 14-day money-back guarantee" },
+  { id: "other-refunds", label: "4. Other refunds" },
+  { id: "process", label: "5. How refunds are paid" },
+  { id: "data", label: "6. Your data after cancelling" },
 ];
 
 export default function RefundPolicyPage() {
   return (
     <LegalPortalShell
       activeSlug="refund-policy"
-      title="Refund & Data Purge Policy"
-      updated="6 October 2026"
+      title="Refunds & Cancellation"
+      updated={LEGAL_UPDATED}
       sections={sections}
       intro={
         <p>
-          This policy covers two things specific to a <strong>paid</strong> Tachyo subscription:
-          the money-back guarantee available shortly after converting to a paid plan, and exactly
-          what happens to the Customer&apos;s data after a paid account is cancelled or
-          terminated. It forms part of the{" "}
-          <a href="/legal/terms" className="text-brand-red underline">B2B Master SaaS Agreement &amp; Terms of Service</a>{" "}
-          (Clause 7) and the{" "}
-          <a href="/legal/dpa" className="text-brand-red underline">Data Processing Addendum</a>{" "}
-          (Clause 7), which this page restates together in one place for convenience — those two
-          documents are the governing text if anything here ever reads as inconsistent with them.
+          This page explains cancelling a Tachyo subscription, refunds, and what happens to your data
+          afterwards. It summarises Clauses 4, 5 and 6 of the{" "}
+          <LegalLink to="terms">Customer Terms</LegalLink>; if anything here reads differently, the
+          Customer Terms and the <LegalLink to="dpa">Data Processing Addendum</LegalLink> govern.
         </p>
       }
     >
-      <LegalClause id="trial-vs-refund" heading="1. This is separate from the free trial">
+      <LegalClause id="trial" heading="1. Free trial">
         <p>
-          <strong>1.1</strong> New Customers get a free trial (currently 120 days from
-          registration, see Terms of Service Clause 7.4) before any payment is taken. Nothing in
-          this policy shortens that trial. This policy applies only once a Customer has actually
-          converted to, and paid for, a paid plan.
+          <strong>1.1</strong> New customers get a free trial of {TRIAL_DAYS} days with no card
+          details taken and no charge for the trial. You can stop at any time during the trial at no
+          cost. You only start paying, and automatic monthly charging only begins, when you choose a
+          paid plan. If you do not start a paid plan when the trial ends, access is suspended and your
+          data is held for 30 days before it is deleted (Clause 6).
         </p>
       </LegalClause>
 
-      <LegalClause id="money-back" heading="2. 14-day money-back guarantee">
+      <LegalClause id="cancel" heading="2. Cancelling">
         <p>
-          <strong>2.1</strong> New enterprise subscribers may terminate their subscription within
-          fourteen (14) calendar days of the initial subscription payment date, for any reason.
+          <strong>2.1 Monthly plans.</strong> A monthly plan is billed monthly and charged
+          automatically to your payment method until you cancel. There is no minimum term. Email{" "}
+          <MailLink to="support" /> at any time to cancel. Cancellation stops the automatic charge
+          from the end of the billing month you cancel in, and you keep access until then. We do not
+          refund part of a month already started, except as set out in Clause 4.
         </p>
         <p>
-          <strong>2.2</strong> To request this, the Customer sends written termination to{" "}
-          support@tachyo.co.uk within the 14-day window. The guarantee applies to the
-          Customer&apos;s first payment on converting from trial to paid; it is not intended to
-          apply repeatedly to every subsequent renewal payment.
-        </p>
-      </LegalClause>
-
-      <LegalClause id="refund-processing" heading="3. Refund processing">
-        <p>
-          <strong>3.1</strong> Upon receipt of a valid termination request within the 14-day
-          window, Tachyo LTD shall process a 100% refund of the initial subscription fee to the
-          original payment method within five (5) business days.
+          <strong>2.2 Annual plans.</strong> An annual plan is paid for the full 12 months in advance
+          and cannot be cancelled part-way through for a refund, except under Clause 3 or Clause 4.
+          After the 12 months it continues month to month at the monthly rate, charged
+          automatically, unless you tell us before the 12 months end that you do not want to
+          continue, or we agree a new annual term.
         </p>
       </LegalClause>
 
-      <LegalClause id="cessation" heading="4. Cessation of processing on termination">
+      <LegalClause id="money-back" heading="3. 14-day money-back guarantee">
         <p>
-          <strong>4.1</strong> Upon termination or expiration of the Customer&apos;s subscription
-          (whether via the 14-day guarantee above, or any other cancellation or termination),
-          Tachyo LTD shall immediately halt all active telematics processing, driver check-in
-          ingestions, and OCR parsing.
+          <strong>3.1</strong> If you cancel within 14 days of your first payment after the trial
+          (whether a monthly or an annual plan), we will refund that first payment in full. This is a
+          goodwill guarantee that we give on top of the Customer Terms. Services are supplied to
+          businesses, which do not have a statutory cooling-off period.
+        </p>
+        <p>
+          <strong>3.2</strong> To use it, email <MailLink to="support" /> within the 14 days. It applies
+          to your first payment only, not to later renewals, and once per customer.
         </p>
       </LegalClause>
 
-      <LegalClause id="export-window" heading="5. 14-day data export window after cancellation or termination">
+      <LegalClause id="other-refunds" heading="4. Other refunds">
+        <p>We refund the unused part of Fees you have prepaid, calculated by day, if:</p>
+        <LegalList>
+          <li>we end your agreement for convenience (Customer Terms, Clause 6.4);</li>
+          <li>you end it because we materially breach it (Clause 6.5);</li>
+          <li>you cancel after we remove a material feature from your plan (Clause 2.4);</li>
+          <li>you cancel after a material change to the Terms that is adverse to you (Clause 18.6); or</li>
+          <li>you end the affected services after objecting to a new sub-processor (Data Processing Addendum, Clause 4.2).</li>
+        </LegalList>
         <p>
-          <strong>5.1</strong> Following cancellation or termination — other than trial expiry,
-          which follows the separate process in Terms of Service Clause 7.1 — the Customer has a
-          strict window of fourteen (14) calendar days from the effective date of termination to
-          access the web panel and export its historical fleet compliance logs, inspection
-          dockets, and settlement records as structured CSV and PDF compliance files.
-        </p>
-        <p>
-          <strong>5.2</strong> During this 14-day window, telematics ingestion and mobile app
-          check-ins remain suspended (per Clause 4); the admin panel operates in read-only export
-          mode only.
-        </p>
-        <p>
-          <strong>5.3</strong> It is the Customer&apos;s responsibility to complete this export
-          within the 14-day window. Tachyo will provide reasonable notice of the approaching
-          deadline to the Customer&apos;s admin account holders where practicable, but the purge
-          deadline in Clause 6 applies regardless of whether that notice is received or acted on.
+          We may also agree a refund or credit in other cases. We do not refund Fees for Drivers or
+          months already used, or for features you did not use.
         </p>
       </LegalClause>
 
-      <LegalClause id="purge" heading="6. Automated cryptographic purge">
-        <UnreviewedDraftNotice>
-          The 14-day export deadline, the 23:59 BST purge time, and the 30-day backup rotation
-          ceiling are all now fixed, consistent figures across this page, the Terms of Service,
-          and the DPA. What&apos;s still unconfirmed is purely technical: whether Tachyo&apos;s
-          actual infrastructure performs a true cryptographic key-destruction erasure (as opposed
-          to a standard row/object delete) — worth confirming against the real Supabase/AWS setup
-          before this exact phrase is relied upon.
-        </UnreviewedDraftNotice>
+      <LegalClause id="process" heading="5. How refunds are paid">
         <p>
-          <strong>6.1</strong> Exactly at 23:59 BST on the fourteenth (14th) calendar day
-          following termination, Tachyo&apos;s automated database routines execute an
-          irreversible, cryptographic hard deletion of all Customer personal data across active
-          database tables, object storage buckets (defect photos and fuel receipt dockets), and
-          temporary session logs, within AWS London (eu-west-2).
-        </p>
-        <p>
-          <strong>6.2</strong> Backup archives are overwritten and eradicated in accordance with
-          standard disaster recovery rotation cycles, not to exceed thirty (30) days after the
-          purge event.
-        </p>
-        <p>
-          <strong>6.3</strong> This deletion is irreversible. Tachyo cannot recover a
-          Customer&apos;s data after this point, even at the Customer&apos;s request. The
-          Customer is strongly advised to complete the export described in Clause 5 well before
-          the 14-day deadline, including before any statutory DVSA audit that may rely on those
-          records.
+          <strong>5.1</strong> A refund under Clause 3 is paid within five business days of us
+          confirming it. Any other refund is paid within 14 days of us confirming it. Refunds are paid
+          to the account or method that made the payment. A refund includes any VAT charged on the
+          refunded amount, and we will issue a credit note where one is required.
         </p>
       </LegalClause>
 
-      <LegalClause id="certificate" heading="7. Certificate of destruction">
+      <LegalClause id="data" heading="6. Your data after cancelling">
         <p>
-          <strong>7.1</strong> Upon written request received prior to the expiration of the
-          14-day window, Tachyo LTD shall issue an electronic Certificate of Data Destruction
-          confirming compliance with Clause 6.
+          <strong>6.1 Access ends.</strong> When a cancellation takes effect, or a trial ends without a
+          paid plan, access to the platform stops and your drivers&rsquo; apps stop working. Tell your
+          drivers in advance.
+        </p>
+        <p>
+          <strong>6.2 30-day hold and export.</strong> We keep your data suspended for 30 days. During
+          that time you can email <MailLink to="support" /> to ask for a copy in a structured, commonly
+          used format such as CSV, or to reactivate with a paid plan, and your data carries over. The
+          platform does not stay open for self-service during this period, so please ask for what you
+          need early. If you need records for a DVSA audit or other statutory purposes, export them
+          before you cancel.
+        </p>
+        <p>
+          <strong>6.3 Deletion.</strong> After the 30 days we permanently delete your data from our
+          live systems and databases. Copies in our hosting provider&rsquo;s backups are overwritten in
+          the ordinary course of that provider&rsquo;s cycle. Deletion from the database cannot be
+          undone. We may keep what the law requires us to keep, such as our own invoices.
+        </p>
+        <p>
+          <strong>6.4 Photographs and files.</strong> Uploaded photographs and files (defect and
+          walkaround photographs, delivery proofs, receipts) are kept for {FILE_RETENTION_MONTHS} months
+          from the day they were uploaded, even after you cancel, because they can form part of
+          records an operator must keep by law (for example vehicle safety records for at least 15
+          months under the DVSA guide, and working-time records for 2 years). They are then deleted.
+          While we hold them you can ask for a copy, but they are no longer linked to records in the
+          platform. Tell us in writing if you want them deleted sooner.
+        </p>
+        <p>
+          <strong>6.5 Confirmation.</strong> On your written request we will confirm in writing once
+          deletion is complete.
+        </p>
+        <p>
+          <strong>6.6 Drivers.</strong> Individual drivers can ask to have their own accounts deleted
+          at any time; see <LegalLink to="delete-account">Delete Your Account</LegalLink>.
         </p>
       </LegalClause>
     </LegalPortalShell>

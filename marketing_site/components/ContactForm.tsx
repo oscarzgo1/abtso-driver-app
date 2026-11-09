@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
+import { TRIAL_CTA } from "@/lib/pricing";
 
 type Status = "idle" | "sending" | "success" | "error";
 
@@ -113,10 +115,21 @@ export function ContactForm() {
         disabled={status === "sending"}
         className="inline-flex items-center justify-center rounded-lg bg-brand-red px-7 py-3.5 text-base font-bold text-white transition-colors hover:bg-brand-red-dark disabled:opacity-60"
       >
-        {status === "sending" ? "Sending…" : "Request Access"}
+        {status === "sending" ? "Sending…" : TRIAL_CTA}
       </button>
       <p className="text-center text-xs text-charcoal-light">
         Accounts are set up by our team — there&apos;s no self-service sign-up.
+      </p>
+      <p className="text-center text-xs leading-relaxed text-charcoal-light">
+        We use these details only to reply to you and set up your trial. See our{" "}
+        <Link href="/legal/privacy" className="underline hover:text-brand-red">
+          Privacy Policy
+        </Link>
+        . Using Tachyo is subject to our{" "}
+        <Link href="/legal/terms" className="underline hover:text-brand-red">
+          Customer Terms
+        </Link>
+        .
       </p>
     </form>
   );
