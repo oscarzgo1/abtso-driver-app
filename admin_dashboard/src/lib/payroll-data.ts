@@ -26,6 +26,9 @@ export interface PayrollShift {
   trailer: string;
   load_reference: string;
   rate_breakdown: { day?: string; hours?: number; amount?: number }[] | null;
+  /** a night out that ended this shift: when paid time stopped, and the rest chosen */
+  rest_started_at?: string | null;
+  rest_until?: string | null;
 }
 
 export interface DayRates { mf: number; sat: number; sun: number }
@@ -54,6 +57,10 @@ export interface PayrollEmployee {
   gross: number;
   /** shifts still running or without a clock-out: their hours are not final */
   openShifts: number;
+  /** days worked, off and on holiday in the period; set where the period is known (see days-off.ts) */
+  /** every night out rest of the period, "from - to" */
+  nightRests?: string;
+  days?: { worked: number; off: number; holiday: number; offDates: string; holidayDates: string; workedDates: string };
 }
 
 export interface PayrollShiftRow {
@@ -74,7 +81,13 @@ export interface PayrollShiftRow {
   load: string;
   vehicle: string;
   trailer: string;
+  /** dates off between the previous shift and this one */
+  offBefore?: string;
+  /** the night out rest that followed this shift, if any */
+  rest?: RestText;
 }
+
+export interface RestText { from: string; plannedUntil: string; ended: string; hours: number; early: boolean }
 
 export interface PayrollPeriod { label: string; start: string; end: string }
 
@@ -263,6 +276,13 @@ export const PAYROLL_FIELDS: FieldDef[] = [
   { key: 'hours_rate_sun', label: 'Hours paid at the Sunday rate', group: 'Hours', kind: 'hours', get: e => e.hoursSun },
   day('mon', 'Monday'), day('tue', 'Tuesday'), day('wed', 'Wednesday'), day('thu', 'Thursday'),
   day('fri', 'Friday'), day('sat', 'Saturday'), day('sun', 'Sunday'),
+  { key: 'days_worked', label: 'Number of days worked', group: 'Days off', kind: 'int', get: e => e.days?.worked ?? 0 },
+  { key: 'days_off', label: 'Number of days off', group: 'Days off', kind: 'int', get: e => e.days?.off ?? 0 },
+  { key: 'days_off_dates', label: 'Dates of the days off', group: 'Days off', kind: 'text', get: e => e.days?.offDates ?? '' },
+  { key: 'days_worked_dates', label: 'Dates worked (work blocks)', group: 'Days off', kind: 'text', get: e => e.days?.workedDates ?? '' },
+  { key: 'holiday_days', label: 'Number of holiday days', group: 'Days off', kind: 'int', get: e => e.days?.holiday ?? 0 },
+  { key: 'holiday_dates', label: 'Dates on holiday', group: 'Days off', kind: 'text', get: e => e.days?.holidayDates ?? '' },
+  { key: 'night_rests', label: 'Night out rests (from - to)', group: 'Days off', kind: 'text', get: e => e.nightRests ?? '' },
   { key: 'rate_mf', label: 'Hourly rate Mon-Fri', group: 'Rates', kind: 'money', get: e => e.rates.mf },
   { key: 'rate_sat', label: 'Hourly rate Saturday', group: 'Rates', kind: 'money', get: e => e.rates.sat },
   { key: 'rate_sun', label: 'Hourly rate Sunday', group: 'Rates', kind: 'money', get: e => e.rates.sun },
@@ -291,6 +311,11 @@ export const SHIFT_FIELDS: ShiftFieldDef[] = [
   { key: 'sh_start', label: 'Clock-in time', group: 'Shift', kind: 'text', get: r => ukTime(r.start) },
   { key: 'sh_end', label: 'Clock-out time', group: 'Shift', kind: 'text', get: r => (r.end ? ukTime(r.end) : '') },
   { key: 'sh_hours', label: 'Hours worked', group: 'Shift', kind: 'hours', get: r => r.hours },
+  { key: 'sh_off_before', label: 'Days off before this shift (dates)', group: 'Shift', kind: 'text', get: r => r.offBefore ?? '' },
+  { key: 'sh_rest_from', label: 'Night out rest from', group: 'Night out rest', kind: 'text', get: r => r.rest?.from ?? '' },
+  { key: 'sh_rest_to', label: 'Night out rest ended (next start)', group: 'Night out rest', kind: 'text', get: r => r.rest?.ended ?? '' },
+  { key: 'sh_rest_planned', label: 'Night out rest planned until', group: 'Night out rest', kind: 'text', get: r => r.rest?.plannedUntil ?? '' },
+  { key: 'sh_rest_hours', label: 'Night out rest hours taken', group: 'Night out rest', kind: 'hours', get: r => r.rest?.hours ?? 0 },
   { key: 'sh_load', label: 'Load reference', group: 'Shift', kind: 'text', get: r => r.load },
   { key: 'sh_vehicle', label: 'Tractor / vehicle', group: 'Shift', kind: 'text', get: r => r.vehicle },
   { key: 'sh_trailer', label: 'Trailer', group: 'Shift', kind: 'text', get: r => r.trailer },
@@ -340,6 +365,11 @@ export function guessColumn(header: string, layout: SheetLayout): ColumnGuess | 
   if (layout === 'shift') {
     if (is(/^(shift )?date$|^work date$|^date worked$|^worked on$/)) return hi('sh_date');
     if (is(/^(day|weekday|day of week)$/)) return hi('sh_day');
+    if (is(/^(rest from|break from|night out from|rest start|break start)$/)) return hi('sh_rest_from');
+    if (is(/^(rest to|break to|night out to|rest end|break end|rest ended)$/)) return hi('sh_rest_to');
+    if (is(/^(rest until|rest planned until|break until|new day from)$/)) return hi('sh_rest_planned');
+    if (is(/^(rest hours|break hours|rest length|hours rested)$/)) return hi('sh_rest_hours');
+    if (is(/^(days off|rest days|days off before|break|breaks|break dates|rest dates|days off dates|time off)$/)) return hi('sh_off_before');
     if (is(/^(start|start time|time in|clock in|in|in time|begin|from|shift start|clocked in)$/)) return hi('sh_start');
     if (is(/^(end|end time|time out|clock out|out|out time|finish|finish time|to|shift end|clocked out)$/)) return hi('sh_end');
     if (is(/^(hours|hrs|hours worked|total hours|total hrs|duration|worked hours)$/)) return hi('sh_hours');
@@ -377,8 +407,15 @@ export function guessColumn(header: string, layout: SheetLayout): ColumnGuess | 
     if (new RegExp(`^(${m}) (hrs|hours)$|^(hrs|hours) (${m})$`).test(h)) return hi(key);
   }
 
+  if (is(/^(night rests|night out rests|night out breaks|rest periods|rests)$/)) return hi('night_rests');
+  if (is(/^(days off|rest days|no of days off|number of days off|days rested)$/)) return hi('days_off');
+  if (is(/^(days off dates|dates off|rest dates|break|breaks|break dates|breaks dates|dates of days off|days off from to|time off)$/)) return hi('days_off_dates');
+  if (is(/^(dates worked|work dates|work blocks|worked dates)$/)) return hi('days_worked_dates');
+  if (is(/^(holiday|holidays|holiday days|days holiday)$/)) return hi('holiday_days');
+  if (is(/^(holiday dates|dates on holiday)$/)) return hi('holiday_dates');
   if (is(/^(hours|hrs|hours worked|total hours|total hrs|hrs worked|hours total|worked hours|actual hours|payable hours)$/)) return hi('hours');
-  if (is(/^(shifts|no of shifts|number of shifts|days worked|days)$/)) return hi('shifts');
+  if (is(/^(days worked|no of days worked|number of days worked)$/)) return hi('days_worked');
+  if (is(/^(shifts|no of shifts|number of shifts|days)$/)) return hi('shifts');
   if (is(/^(rate|hourly rate|pay rate|rate per hour|rate hr|per hour|ph|hourly)$/)) return hi('avg_rate');
   if (is(/^(basic|basic pay|basic wage|wage|wages|pay for hours|hours pay)$/)) return hi('basic_pay');
   if (is(/^(night out|night outs|night allowance|night out allowance|subsistence|overnight|night out pay)$/)) return hi('night_out');

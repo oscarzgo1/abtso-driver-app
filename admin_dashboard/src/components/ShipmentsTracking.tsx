@@ -2,7 +2,7 @@ import NoData from './ui/no-data';
 import { MemberAvatar } from './ui/member-cell';
 import { driverPinHtml, trailerPinHtml, escapeHtml, DRIVER_PIN_SIZE, DRIVER_PIN_ANCHOR, TRAILER_PIN_SIZE, TRAILER_PIN_ANCHOR } from '../lib/map-pins';
 import { useSectionRefresh } from '../lib/section-refresh';
-import { buildJourney, type Ping } from '../lib/journey';
+import { buildJourney, DEFAULT_JOURNEY_OPTIONS, type Ping } from '../lib/journey';
 import { drawJourney } from '../lib/journey-map';
 import TableFilter from './ui/table-filter';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -10,7 +10,7 @@ import L from 'leaflet';
 import '@maplibre/maplibre-gl-leaflet';
 import { Banknote, Package, Clock, ChevronDown, Phone, Truck, Camera, MapPin, PackageCheck, Timer, ShieldCheck, X, Route, ListChecks, Flag, ShieldAlert } from 'lucide-react';
 import { supabase, isMockMode } from '../App';
-import { TruckImage } from '../lib/truck-makes';
+import { TruckImage, pickMake } from '../lib/truck-makes';
 
 // Shipments → Live Tracking: the tracking list on the left, KPI cards, the
 // live map with the selected shipment's driver and route so far, a delivery
@@ -208,7 +208,9 @@ function Delta({ current, previous }: { current: number; previous: number }) {
   return <span style={{ color: up ? '#2E7D32' : 'var(--brand-red)', fontWeight: 800 }}>{up ? '+' : ''}{pct.toFixed(1)}%</span>;
 }
 
-export default function ShipmentsTracking({ mode = 'live', shifts, unitRisk = {}, liveLocations, depots, employees, onAssign, onOpenFleet }: {
+export default function ShipmentsTracking({ mode = 'live', shifts, unitRisk = {}, liveLocations, depots, employees, onAssign, onOpenFleet, vehicleMakes = {}, alertMinutes }: {
+  /** The company's idle alert time: marks long stops on the route. */
+  alertMinutes?: number;
   /** 'live' = open work; 'history' = completed deliveries and their proof. */
   mode?: 'live' | 'history';
   shifts: TrackingShift[];
@@ -220,6 +222,8 @@ export default function ShipmentsTracking({ mode = 'live', shifts, unitRisk = {}
   onAssign: (driverId: string) => void;
   /** Opens Fleet Roadworthiness (the icon on a not-roadworthy unit). */
   onOpenFleet?: (unit: string) => void;
+  /** registration -> make (DAF, Volvo ...), for the lorry picture. */
+  vehicleMakes?: Record<string, string>;
 }) {
   const [dispatchRows, setDispatchRows] = useState<Raw[]>([]);
   const [manualRows, setManualRows] = useState<Raw[]>([]);
@@ -394,7 +398,7 @@ export default function ShipmentsTracking({ mode = 'live', shifts, unitRisk = {}
     let cancelled = false;
     supabase
       .from('gps_locations')
-      .select('latitude, longitude, speed, recorded_at')
+      .select('latitude, longitude, speed, accuracy, recorded_at')
       .eq('driver_id', selected.driverId)
       .gte('recorded_at', from)
       .lte('recorded_at', to)
@@ -404,7 +408,7 @@ export default function ShipmentsTracking({ mode = 'live', shifts, unitRisk = {}
         if (cancelled || !data) return;
         const toMs = (ts: string) => new Date(/Z$|[+-]\d\d(:?\d\d)?$/.test(String(ts).trim()) ? String(ts).trim() : `${String(ts).trim().replace(' ', 'T')}Z`).getTime();
         setTrail((data as Raw[]).filter(p => p.latitude != null && p.longitude != null).map(p => ({
-          lat: Number(p.latitude), lng: Number(p.longitude), speed: p.speed == null ? null : Number(p.speed), t: toMs(p.recorded_at as string),
+          lat: Number(p.latitude), lng: Number(p.longitude), speed: p.speed == null ? null : Number(p.speed), accuracy: p.accuracy == null ? null : Number(p.accuracy), t: toMs(p.recorded_at as string),
         })));
       });
     return () => { cancelled = true; };
@@ -438,11 +442,10 @@ export default function ShipmentsTracking({ mode = 'live', shifts, unitRisk = {}
       L.circle([d.latitude, d.longitude], { radius: d.geofence_radius_m >= 1_000_000 ? 300 : d.geofence_radius_m, color: '#CC0000', weight: 2, fillColor: '#CC0000', fillOpacity: 0.08 }).addTo(layer);
       L.circleMarker([d.latitude, d.longitude], { radius: 6, color: '#fff', weight: 2, fillColor: '#CC0000', fillOpacity: 1 }).bindTooltip(d.name).addTo(layer);
     }
-    // The route as dots (one per recorded position) with the stops marked,
-    // the same as Journey History.
+    // The route line with the stops marked, the same as Journey History.
     if (trail.length > 0) {
       const endMs = selected?.delivered ? new Date(selected.delivered).getTime() : Date.now();
-      drawJourney(layer, buildJourney(trail, Math.max(endMs, trail[trail.length - 1].t)), { map }).forEach(p => bounds.push(p));
+      drawJourney(layer, buildJourney(trail, Math.max(endMs, trail[trail.length - 1].t), { ...DEFAULT_JOURNEY_OPTIONS, stoppedMinutes: alertMinutes || DEFAULT_JOURNEY_OPTIONS.stoppedMinutes }), { map, alertMinutes }).forEach(p => bounds.push(p));
       L.circleMarker([trail[0].lat, trail[0].lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#111', fillOpacity: 1 }).bindTooltip('Departed').addTo(layer);
     }
     // Where each proof photo was taken (GPS stamped by the driver's phone).
@@ -694,8 +697,6 @@ export default function ShipmentsTracking({ mode = 'live', shifts, unitRisk = {}
     if (!selected) return panel('Shipment Activity', <p className="text-xs text-muted">Select a shipment.</p>);
     const sched = scheduleOf(selected);
     const fill = barFill(selected);
-    const pct = selected.kind === 'awaiting' ? 0 : (fill.loading * 0.3 + fill.transit * 0.5 + fill.delivered * 0.2);
-    const SEGMENTS = 6;
     const onWay = selected.kind === 'awaiting' ? 'WAITING FOR A LOAD' : selected.status === 'completed' ? `DELIVERED IN ${roadTime(selected).toUpperCase()}` : selected.departure ? `ON THE WAY: ${roadTime(selected).toUpperCase()}` : 'NOT STARTED';
     return (
       <div className="glass-card sa">
@@ -705,18 +706,25 @@ export default function ShipmentsTracking({ mode = 'live', shifts, unitRisk = {}
         </div>
         <div className="sa-grid">
           <div className="sa-truck">
-            <TruckImage width={170} />
+            {selected.driverId && selected.unit && (
+              <TruckImage make={pickMake(selected.unit, vehicleMakes[selected.unit.trim().toUpperCase()])} width={230} withTrailer={!!selected.trailer} />
+            )}
             <p className="sa-model">{selected.unit ?? 'No tractor'}</p>
             <p className="sa-sub">{selected.trailer ? `Trailer ${selected.sealed ? `${selected.trailer} · sealed` : selected.trailer}` : 'No trailer'}</p>
           </div>
 
           <div className="sa-route">
             <div className="sa-route-head"><strong>Route</strong><span>{onWay}</span></div>
-            <div className="sa-bar" aria-hidden="true">
-              {Array.from({ length: SEGMENTS }, (_, i) => {
-                const f = Math.max(0, Math.min(1, (pct / 100) * SEGMENTS - i));
-                return <span key={i} className={f > 0 && f < 1 ? 'sa-seg sa-seg--now' : 'sa-seg'}><span style={{ width: `${f * 100}%` }} /></span>;
-              })}
+            {/* The same three stages and colours as the Tracking List card: Loading, In transit, Delivered. */}
+            <div className="si-bar" aria-hidden="true" style={{ height: '8px', marginTop: 0 }}>
+              {BAR_STAGES.map(b => (
+                <span key={b.key} className="si-seg" style={{ width: `${b.weight}%` }}>
+                  <span style={{ width: `${fill[b.key]}%`, background: b.color }} />
+                </span>
+              ))}
+            </div>
+            <div className="si-legend" style={{ marginTop: '8px' }}>
+              {BAR_STAGES.map(b => <span key={b.key}><i style={{ background: b.color }} />{b.label}</span>)}
             </div>
             <div className="sa-ends">
               <span><i className="sa-pin" /> {codeOf(selected.origin)}</span>

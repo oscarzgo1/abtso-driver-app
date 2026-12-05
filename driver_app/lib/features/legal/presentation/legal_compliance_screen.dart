@@ -68,10 +68,10 @@ For questions about why your data is collected or how it is used, ask your emplo
   PolicyPage(
     document: LegalDocument.privacyNotice,
     title: 'What the app collects',
-    body: '''• You: your name, driver ID, phone number and company code, as set up by your employer; a PIN you choose (stored only in scrambled form that nobody at Tachyo can read); and when you accepted the app terms.
+    body: '''• You: your name, driver ID, e-mail address and phone number, as set up by your employer; the one-time sign-in codes e-mailed to you (stored only in scrambled form); and when you accepted the app terms.
 • Your shifts: when you clock in and out, the depot, the vehicle and trailer you chose, and any loads or notes you add.
 • Your location during a shift (see the next page).
-• Checks and reports: your walkaround answers, defect notes and photographs, and any incident reports. Notes are seen by your employer, so only include what is needed to describe what happened.
+• Checks and reports: your walkaround answers, signature, defect notes and photographs, and any incident reports. Notes are seen by your employer, so only include what is needed to describe what happened.
 • Fuel, AdBlue and parking claims: what you type in (litres, cost, vendor, odometer), photographs of the receipt and dashboard, and where your phone was when you sent it.
 • Deliveries: proof-of-delivery photographs with the time and place, and, where a recipient signs on your phone, their first name, last name and signature.
 • Rota and holidays: shifts you are rostered for, whether you confirmed them, and holiday requests.
@@ -148,8 +148,8 @@ We give you a personal, non-exclusive, non-transferable, revocable licence to us
   PolicyPage(
     document: LegalDocument.appTermsOfUse,
     title: 'Your account',
-    body: '''• Your account is for you only. Keep your PIN confidential and do not let anyone else use your account or phone while you are signed in. Activity under your account, including clock-in and clock-out times, is treated as done by you.
-• Choose a PIN that is hard to guess, and tell your employer straight away if you think someone else knows it.
+    body: '''• Your account is for you only. Keep your e-mail account and sign-in codes private and do not let anyone else use your account or phone while you are signed in. Activity under your account, including clock-in and clock-out times, is treated as done by you.
+• Never pass a sign-in code to anyone, and tell your employer straight away if you think someone else can get into your account.
 • Your employer controls your account and can deactivate it at any time.
 • The app needs the phone permissions described in the Telematics & GPS Policy. If you turn them off, features such as clocking in may not work. That does not change what you owe your employer, which is a matter between you and them.''',
   ),
@@ -231,7 +231,7 @@ SOS notifies your employer's dispatch team and sends your location. It does not 
 
 With a photo the app stores the photograph, the time and, for receipts, deliveries and signatures, the phone's location at that moment. Photographs are kept in private storage that only you and your employer's authorised users can open. You type in the litres, cost, vendor and odometer reading for a fuel or AdBlue receipt; the app does not currently read figures from the photograph automatically. A claim your employer has not reviewed within 10 hours is approved automatically. Where a recipient signs on your phone, the app records their first name, last name and drawn signature.
 
-Do not share your PIN, do not use mock-location or GPS-spoofing tools, and do not tamper with the app.
+Do not share your sign-in codes, do not use mock-location or GPS-spoofing tools, and do not tamper with the app.
 
 Your controls: clock out to stop tracking; withdraw location permission in your phone settings (the app may warn you, may be unable to start or continue a shift, and your employer may see that tracking stopped); ask your employer to see, correct or delete your data; ask the app to delete your account; and complain to the Information Commissioner's Office (ico.org.uk).
 

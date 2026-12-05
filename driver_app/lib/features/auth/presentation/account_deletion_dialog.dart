@@ -2,20 +2,18 @@ import 'package:flutter/material.dart';
 import '../../../core/network/supabase_service.dart';
 
 /// "Request Account Deletion" — shared by the login screen (signed out: the
-/// company code and Driver ID typed there identify the account) and the
-/// Settings tab (signed in). It only sends a request; nothing is deleted
+/// e-mail typed there identifies the account) and the Settings tab (signed in). It only sends a request; nothing is deleted
 /// until the company's administrator confirms it in the admin panel.
 Future<void> showAccountDeletionRequest(
   BuildContext context, {
-  String? companyCode,
-  String? driverId,
+  String? email,
   required bool signedIn,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
 
-  if (!signedIn && (driverId == null || driverId.trim().isEmpty)) {
+  if (!signedIn && !(email ?? '').contains('@')) {
     messenger.showSnackBar(const SnackBar(
-      content: Text('Enter your Company code and Driver ID first, then tap Request Account Deletion.'),
+      content: Text('Enter your e-mail first, then tap Request Account Deletion.'),
       backgroundColor: Color(0xFF111111),
       behavior: SnackBarBehavior.floating,
     ));
@@ -43,7 +41,7 @@ Future<void> showAccountDeletionRequest(
             if (!signedIn) ...[
               const SizedBox(height: 10),
               Text(
-                'Account: ${(companyCode ?? '').trim().isEmpty ? '' : '${companyCode!.trim()} · '}${driverId!.trim().toUpperCase()}',
+                'Account: ${email!.trim().toLowerCase()}',
                 style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
               ),
             ],
@@ -85,7 +83,7 @@ Future<void> showAccountDeletionRequest(
 
   final result = signedIn
       ? await SupabaseService.requestAccountDeletion(reason: reason)
-      : await SupabaseService.requestAccountDeletionPublic(companyCode: companyCode ?? '', driverId: driverId!, reason: reason);
+      : await SupabaseService.requestAccountDeletionPublic(email: email!, reason: reason);
 
   messenger.showSnackBar(SnackBar(
     content: Text(result['success'] == true

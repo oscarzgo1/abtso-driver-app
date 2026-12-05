@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_provider.dart';
-import 'activation_screen.dart';
 import 'account_deletion_dialog.dart';
 import 'widgets/pin_boxes.dart';
 import 'widgets/tachyo_brand.dart';
@@ -34,18 +33,19 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderStateMixin {
-  // Survives logout (unlike the session_* keys) — the company code is not a
-  // secret and rarely changes, so drivers only retype their ID and PIN.
-  static const _rememberedCompanyKey = 'remembered_company_code';
+  // Survives logout (unlike the session_* keys), so the driver only types it once.
+  static const _rememberedEmailKey = 'remembered_email';
 
-  final _companyCodeController = TextEditingController();
-  final _driverIdController = TextEditingController();
-  final _pinController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _codeController = TextEditingController();
+
+  bool _codeSent = false;
+  bool _sendingCode = false;
+  String? _codeError;
+
   final _formKey = GlobalKey<FormState>();
   final _buttonKey = GlobalKey();
   bool _acceptedTerms = false;
-  bool _obscurePin = true;
-  String? _pinError;
 
   /// True once the driver pressed Log in here. Separates a real sign-in
   /// (form stays up, button morphs) from the silent session restore on cold
@@ -94,7 +94,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
       vsync: this,
     );
 
-    _loadRememberedCompanyCode();
+    _loadRememberedEmail();
 
     // Handle immediate redirect if already authenticated on launch.
     // The user stays logged in until they explicitly sign out — see
@@ -127,9 +127,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
 
   @override
   void dispose() {
-    _companyCodeController.dispose();
-    _driverIdController.dispose();
-    _pinController.dispose();
+    _emailController.dispose();
+    _codeController.dispose();
     _shakeController.dispose();
     _introController.dispose();
     _roadController.dispose();
@@ -137,19 +136,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
     super.dispose();
   }
 
-  Future<void> _loadRememberedCompanyCode() async {
+  Future<void> _loadRememberedEmail() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final code = prefs.getString(_rememberedCompanyKey);
-      if (!mounted || code == null || _companyCodeController.text.isNotEmpty) return;
-      _companyCodeController.text = code;
+      final email = prefs.getString(_rememberedEmailKey);
+      if (mounted && email != null && _emailController.text.isEmpty) _emailController.text = email;
     } catch (_) {}
   }
 
-  Future<void> _rememberCompanyCode() async {
+  Future<void> _rememberEmail() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_rememberedCompanyKey, _companyCodeController.text.trim());
+      await prefs.setString(_rememberedEmailKey, _emailController.text.trim());
     } catch (_) {}
   }
 
@@ -166,29 +164,43 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
     }
   }
 
-  String? _validatePin(String value) {
-    final pin = value.trim();
-    if (pin.isEmpty) return 'Enter your 6-digit PIN';
-    if (pin.length != 6) return 'Your PIN is 6 digits';
-    return null;
+  Future<void> _sendCode() async {
+    if (_sendingCode || !_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    _clearAuthError();
+    setState(() {
+      _sendingCode = true;
+      _codeError = null;
+    });
+    final result = await SupabaseService.requestEmailCode(_emailController.text);
+    if (!mounted) return;
+    setState(() {
+      _sendingCode = false;
+      if (result['success'] == true) {
+        _codeSent = true;
+        _codeController.clear();
+      } else {
+        _codeError = result['error']?.toString() ?? 'Could not send the code.';
+      }
+    });
   }
 
   void _handleLogin() {
     if (!_acceptedTerms) return; // Button is disabled in this state; guarded here too.
-    final formOk = _formKey.currentState!.validate();
-    final pinError = _validatePin(_pinController.text);
-    setState(() => _pinError = pinError);
-    if (!formOk || pinError != null) {
+    if (!_codeSent) {
+      _sendCode();
+      return;
+    }
+    final code = _codeController.text.trim();
+    if (code.length != 6) {
       HapticFeedback.lightImpact();
+      setState(() => _codeError = 'Enter the 6-digit code from your e-mail');
       return;
     }
     FocusScope.of(context).unfocus();
+    setState(() => _codeError = null);
     _submitted = true;
-    ref.read(authProvider.notifier).login(
-          _companyCodeController.text,
-          _driverIdController.text,
-          _pinController.text,
-        );
+    ref.read(authProvider.notifier).loginWithEmailCode(_emailController.text, code);
   }
 
   void _clearAuthError() {
@@ -209,7 +221,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
   Future<void> _onSignedIn() async {
     if (_navigating) return;
     _navigating = true;
-    _rememberCompanyCode();
+    _rememberEmail();
     HapticFeedback.lightImpact();
     setState(() => _succeeded = true);
 
@@ -239,7 +251,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
 
   void _onLoginFailed() {
     HapticFeedback.mediumImpact();
-    _pinController.clear();
+    _codeController.clear();
     _shakeController.forward(from: 0);
   }
 
@@ -382,7 +394,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Use the details your manager gave you.',
+                        _codeSent
+                                ? 'Enter the 6-digit code we sent to ${_emailController.text.trim()}.'
+                                : 'We\'ll e-mail you a sign-in code. No PIN needed.',
                         style: GoogleFonts.outfit(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w500,
@@ -392,112 +406,71 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
 
                       const SizedBox(height: 24),
 
-                      // Company Code — namespaces every driver ID by
-                      // employer, since driver IDs are only unique within a
-                      // single company.
-                      const _FieldLabel('Your company'),
-                      TextFormField(
-                        controller: _companyCodeController,
-                        style: _fieldTextStyle,
-                        decoration: _inputDecoration(icon: Icons.apartment_outlined, hint: 'Company code'),
-                        textCapitalization: TextCapitalization.none,
-                        textInputAction: TextInputAction.next,
-                        autocorrect: false,
-                        maxLength: 40,
-                        onChanged: (_) => _clearAuthError(),
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Enter your company';
-                          }
-                          return null;
-                        },
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // Driver ID / Username
-                      const _FieldLabel('Username or driver ID'),
-                      TextFormField(
-                        controller: _driverIdController,
-                        style: _fieldTextStyle,
-                        decoration: _inputDecoration(icon: Icons.person_outline, hint: 'e.g. john.smith'),
-                        textCapitalization: TextCapitalization.none,
-                        textInputAction: TextInputAction.next,
-                        autocorrect: false,
-                        maxLength: 40,
-                        onChanged: (_) => _clearAuthError(),
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Enter your username or employee ID';
-                          }
-                          return null;
-                        },
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // PIN — six segmented cells over the system number pad
-                      Row(
-                        children: [
-                          const Expanded(child: _FieldLabel('PIN')),
-                          InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () => setState(() => _obscurePin = !_obscurePin),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(8, 4, 4, 12),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    _obscurePin ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                                    size: 18,
-                                    color: TachyoTheme.charcoalMid,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    _obscurePin ? 'Show' : 'Hide',
-                                    style: GoogleFonts.outfit(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: TachyoTheme.charcoalMid,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      AnimatedBuilder(
-                        animation: _shakeAnimation,
-                        builder: (context, child) => Transform.translate(
-                          offset: Offset(_shakeAnimation.value, 0),
-                          child: child,
-                        ),
-                        child: PinBoxes(
-                          controller: _pinController,
-                          obscure: _obscurePin,
-                          hasError: _pinError != null || hasAuthError,
+                      if (!_codeSent) ...[
+                        const _FieldLabel('Your e-mail'),
+                        TextFormField(
+                          controller: _emailController,
+                          style: _fieldTextStyle,
+                          decoration: _inputDecoration(icon: Icons.mail_outline_rounded, hint: 'name@company.co.uk'),
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.done,
+                          autofillHints: const [AutofillHints.email],
+                          autocorrect: false,
                           onChanged: (_) {
-                            if (_pinError != null) setState(() => _pinError = null);
+                            if (_codeError != null) setState(() => _codeError = null);
                             _clearAuthError();
                           },
+                          validator: (value) {
+                            final email = value?.trim() ?? '';
+                            if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) return 'Enter your e-mail address';
+                            return null;
+                          },
                         ),
-                      ),
-                      if (_pinError != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8, left: 4),
-                          child: Text(
-                            _pinError!,
-                            style: GoogleFonts.outfit(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: TachyoTheme.brandRed,
-                            ),
+                      ] else ...[
+                        const _FieldLabel('Code from your e-mail'),
+                        AnimatedBuilder(
+                          animation: _shakeAnimation,
+                          builder: (context, child) => Transform.translate(
+                            offset: Offset(_shakeAnimation.value, 0),
+                            child: child,
+                          ),
+                          child: PinBoxes(
+                            controller: _codeController,
+                            obscure: false,
+                            hasError: _codeError != null || hasAuthError,
+                            onChanged: (_) {
+                              if (_codeError != null) setState(() => _codeError = null);
+                              _clearAuthError();
+                            },
                           ),
                         ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            TextButton(
+                              onPressed: () => setState(() {
+                                _codeSent = false;
+                                _codeError = null;
+                              }),
+                              style: _linkButtonStyle(TachyoTheme.charcoalMid),
+                              child: const Text('Change e-mail'),
+                            ),
+                            TextButton(
+                              onPressed: _sendingCode ? null : _sendCode,
+                              style: _linkButtonStyle(TachyoTheme.brandRed),
+                              child: const Text('Send a new code'),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (_codeError != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: _ErrorBanner(message: _codeError!),
+                        ),
 
-                      // Server-side error (wrong PIN, lock-out, PIN not set up)
+                      // Server-side error (wrong or expired code, deactivated)
                       AnimatedSize(
                         duration: const Duration(milliseconds: 220),
                         curve: Curves.easeOutCubic,
@@ -570,56 +543,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
 
                       const SizedBox(height: 8),
 
-                      // Activation + forgot PIN links (migration 065).
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: TextButton(
-                              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                                builder: (_) => ActivationScreen(
-                                  initialCompanyCode: _companyCodeController.text,
-                                  initialDriverId: _driverIdController.text,
-                                ),
-                              )),
-                              style: _linkButtonStyle(TachyoTheme.brandRed),
-                              child: const Text('I have an activation code', overflow: TextOverflow.ellipsis),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () async {
-                              final id = _driverIdController.text.trim();
-                              if (id.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                                  content: Text('Enter your Driver ID first, then tap Forgot PIN.'),
-                                  backgroundColor: Color(0xFF111111), behavior: SnackBarBehavior.floating,
-                                ));
-                                return;
-                              }
-                              final messenger = ScaffoldMessenger.of(context);
-                              final result = await SupabaseService.requestPinReset(driverId: id, companyCode: _companyCodeController.text.trim());
-                              messenger.showSnackBar(SnackBar(
-                                content: Text(result['success'] == true
-                                    ? 'Your manager will send you a new activation code shortly.'
-                                    : (result['error']?.toString() ?? 'Could not send the reset request.')),
-                                backgroundColor: result['success'] == true ? const Color(0xFF111111) : const Color(0xFFCC0000),
-                                behavior: SnackBarBehavior.floating,
-                              ));
-                            },
-                            style: _linkButtonStyle(TachyoTheme.charcoalMid),
-                            child: const Text('Forgot PIN'),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 4),
-
                       Center(
                         child: TextButton(
                           onPressed: () => showAccountDeletionRequest(
                             context,
-                            companyCode: _companyCodeController.text,
-                            driverId: _driverIdController.text,
+                            email: _emailController.text,
                             signedIn: false,
                           ),
                           style: _linkButtonStyle(TachyoTheme.charcoalMid),
@@ -662,7 +590,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
   Widget _buildLoginButton(AuthState authState) {
     final busy = _submitted && authState.status == AuthStatus.loading;
     final done = _succeeded;
-    final compact = busy || done;
+    final compact = busy || done || _sendingCode;
     final enabled = _acceptedTerms && !compact;
     final radius = BorderRadius.circular(compact ? 28 : 14);
 
@@ -702,7 +630,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
                   ),
                   child: done
                       ? const Icon(Icons.check_rounded, key: ValueKey('done'), color: Colors.white, size: 30)
-                      : busy
+                      : busy || _sendingCode
                           ? const SizedBox(
                               key: ValueKey('busy'),
                               width: 22,
@@ -710,8 +638,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with TickerProviderSt
                               child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
                             )
                           : Text(
-                              _acceptedTerms ? 'Log in' : 'Accept the terms to log in',
-                              key: ValueKey(_acceptedTerms),
+                              !_acceptedTerms
+                                  ? 'Accept the terms to log in'
+                                  : !_codeSent
+                                      ? 'Send code'
+                                      : 'Log in',
+                              key: ValueKey('$_acceptedTerms$_codeSent'),
                               maxLines: 1,
                               softWrap: false,
                               overflow: TextOverflow.clip,

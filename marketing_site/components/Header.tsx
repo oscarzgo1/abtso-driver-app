@@ -13,7 +13,6 @@ import { TRIAL_CTA } from "@/lib/pricing";
 const NAV_LINKS = [
   { href: "/", label: "Platform" },
   { href: "/features", label: "Features" },
-  { href: "/features#security", label: "Security" },
   { href: "/pricing", label: "Pricing" },
 ];
 
@@ -34,13 +33,15 @@ export function Header() {
   );
 
   return (
-    <header className="sticky top-0 z-50 w-full pt-3 sm:pt-4">
+    // Height of this bar: 8px + 48px (12px + 48px from sm). The home page pulls its hero photo up under the bar
+    // by exactly that much (app/page.tsx), so change both together.
+    <header className="sticky top-0 z-50 w-full pt-2 sm:pt-3">
       <Container>
         <motion.div
           initial={{ y: -24, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-          className={`flex h-16 items-center justify-between rounded-2xl border border-black/10 bg-white/95 px-4 backdrop-blur-md transition-shadow duration-300 sm:px-5 ${
+          className={`flex h-12 items-center justify-between rounded-xl border border-black/10 bg-white/95 px-4 backdrop-blur-md transition-shadow duration-300 md:mx-auto md:w-fit md:gap-8 lg:gap-10 ${
             scrolled ? "shadow-[0_0_30px_rgba(0,0,0,0.45)]" : "shadow-[0_0_22px_rgba(0,0,0,0.32)]"
           }`}
         >
@@ -51,7 +52,7 @@ export function Header() {
             </span>
           </Link>
 
-          <nav className="hidden items-center gap-8 md:flex">
+          <nav className="hidden items-center gap-6 md:flex">
             {NAV_LINKS.map((link) => (
               <Link
                 key={link.href}
@@ -74,11 +75,11 @@ export function Header() {
               href={APP_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-lg px-3.5 py-2.5 text-sm font-bold text-charcoal-mid transition-colors hover:text-brand-red"
+              className="rounded-lg px-3 py-1.5 text-sm font-bold text-charcoal-mid transition-colors hover:text-brand-red"
             >
               Client Login
             </a>
-            <Button href={REQUEST_ACCESS_PATH} variant="primary" size="md">
+            <Button href={REQUEST_ACCESS_PATH} variant="primary" size="sm">
               {/* The bar is tight between tablet and desktop width, so the short form covers that range. */}
               <span className="lg:hidden">Free Trial</span>
               <span className="hidden lg:inline">{TRIAL_CTA}</span>

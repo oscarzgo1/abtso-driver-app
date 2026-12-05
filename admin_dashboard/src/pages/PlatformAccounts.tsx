@@ -503,7 +503,6 @@ export default function PlatformAccounts({ currentOrgId, onChanged }: PlatformAc
                       <tr key={a.organization_id} style={{ opacity: a.is_active ? 1 : 0.75 }}>
                         <td>
                           <div className="font-bold text-primary">{a.name}{isOwn && <span className="badge badge-dark" style={{ marginLeft: '6px' }}>You</span>}</div>
-                          <div className="font-mono text-xs text-muted" title="Driver company code">{a.slug}</div>
                         </td>
                         <td className="text-xs text-secondary">
                           {a.admin_emails.length === 0 ? '—' : (
@@ -621,7 +620,6 @@ export default function PlatformAccounts({ currentOrgId, onChanged }: PlatformAc
                 {([
                   ['Sign in at', APP_SIGN_IN_URL],
                   ['Email', created.email],
-                  ['Driver company code', created.companySlug],
                   ['One-time invite link', created.actionLink],
                 ] as const).map(([label, value]) => (
                   <div key={label} className="input-group mb-12">

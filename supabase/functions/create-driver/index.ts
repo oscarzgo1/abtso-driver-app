@@ -104,6 +104,16 @@ serve(async (req: Request) => {
     // panel still sends `pin`, we ignore it and issue an activation
     // code instead.
 
+    // The address a driver's sign-in code is sent to (migration 107).
+    const email: string | undefined = typeof body.email === "string" ? body.email.trim().toLowerCase() : undefined;
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      return new Response(
+        JSON.stringify({ error: `"${email}" is not a valid e-mail address.` }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const EMAIL_TAKEN = "That e-mail address is already used by another employee.";
+
     console.log("Action:", action ?? "create", "| Caller:", callerEmail);
 
     // ──────────────────────────────────────────────────────────
@@ -114,6 +124,17 @@ serve(async (req: Request) => {
         return new Response(
           JSON.stringify({ error: "id is required to delete a driver" }),
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      // Only touch child rows once the driver is known to be in the caller's
+      // company — otherwise another company's records could be wiped.
+      const { data: own } = await supabaseAdmin
+        .from("drivers").select("id").eq("id", targetId).eq("organization_id", callerOrgId).maybeSingle();
+      if (!own) {
+        return new Response(
+          JSON.stringify({ error: "Driver not found in your company." }),
+          { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
 
@@ -171,6 +192,7 @@ serve(async (req: Request) => {
       if (full_name) updatePayload.full_name = full_name.trim();
       if (driver_id) updatePayload.driver_id = driver_id.trim();
       if (phone !== undefined) updatePayload.phone = phone.trim();
+      if (email !== undefined) updatePayload.email = email || null;
 
       const { data: updatedDriver, error: updateError } = await supabaseAdmin
         .from("drivers")
@@ -183,7 +205,7 @@ serve(async (req: Request) => {
       if (updateError) {
         console.error("Update error:", updateError.message);
         return new Response(
-          JSON.stringify({ error: `Update failed: ${updateError.message}` }),
+          JSON.stringify({ error: updateError.message.includes("drivers_email_unique") ? EMAIL_TAKEN : `Update failed: ${updateError.message}` }),
           { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
@@ -271,6 +293,16 @@ serve(async (req: Request) => {
       );
     }
 
+    if (email) {
+      const { data: emailUsed } = await supabaseAdmin.from("drivers").select("id").eq("email", email).maybeSingle();
+      if (emailUsed) {
+        return new Response(
+          JSON.stringify({ error: EMAIL_TAKEN }),
+          { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+    }
+
     // Synthetic email for Supabase Auth (internal use only) — namespaced by
     // company slug so two companies can each have their own "DRV-001". The
     // auth account exists so the pin_hash column can be tied to it, but its
@@ -309,6 +341,7 @@ serve(async (req: Request) => {
         pin_hash: '',
         full_name: full_name.trim(),
         phone: phone ? phone.trim() : null,
+        email: email || null,
         is_active: true,
       })
       .select()
@@ -326,8 +359,17 @@ serve(async (req: Request) => {
         );
       }
       return new Response(
-        JSON.stringify({ error: `Profile creation failed: ${profileError.message}` }),
+        JSON.stringify({ error: profileError.message.includes("drivers_email_unique") ? EMAIL_TAKEN : `Profile creation failed: ${profileError.message}` }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // With an e-mail address the driver signs in by e-mailed code: there is
+    // no PIN to set up, so no activation code either.
+    if (email) {
+      return new Response(
+        JSON.stringify({ success: true, driver: profile, email_login: true }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 

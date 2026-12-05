@@ -1,4 +1,5 @@
-import { Target, TrendingDown, TrendingUp, Minus, CalendarClock, PieChart, Receipt, Coins } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Target, TrendingDown, TrendingUp, Minus, CalendarClock, Receipt } from 'lucide-react';
 import { COST_CATEGORY_LABEL, type AnalyticsSettings, type CostCategory, type TrueCostResult } from '../../lib/true-cost';
 import { AnalyticsCard } from './AnalyticsLayout';
 
@@ -15,6 +16,8 @@ interface TrueProfitSectionProps {
   previous: TrueCostResult | null;
   lastYear: TrueCostResult | null;
   settings: AnalyticsSettings;
+  /** Sits beside the revenue-to-profit breakdown (Driver profitability). */
+  aside?: ReactNode;
 }
 
 const money = (v: number) => `${v < 0 ? '−' : ''}£${Math.abs(v).toLocaleString('en-GB', { maximumFractionDigits: 0 })}`;
@@ -84,7 +87,7 @@ export function TrueProfitForecast({ forecast }: { forecast: { projected: number
   );
 }
 
-export default function TrueProfitSection({ current, previous, lastYear, settings }: TrueProfitSectionProps) {
+export default function TrueProfitSection({ current, previous, lastYear, settings, aside }: TrueProfitSectionProps) {
   const rows: { label: string; value: number }[] = [
     { label: 'Payroll (wages)', value: current.payroll },
     ...(current.oncost > 0 ? [{ label: `Employer NI & pension (${settings.employer_oncost_percent}%)`, value: current.oncost }] : []),
@@ -134,14 +137,7 @@ export default function TrueProfitSection({ current, previous, lastYear, setting
           )}
         </AnalyticsCard>
 
-        <div className="an-stack-sm">
-          <AnalyticsCard title="Where every £1 goes" icon={<PieChart size={14} />}>
-            <PoundSplit current={current} />
-          </AnalyticsCard>
-          <AnalyticsCard title="Per shift" icon={<Coins size={14} />}>
-            <UnitEconomics current={current} />
-          </AnalyticsCard>
-        </div>
+        {aside}
       </div>
     </div>
   );
@@ -160,66 +156,6 @@ function BarRow({ label, value, scale, tone, bold }: { label: string; value: num
       <span className={`text-sm tabular-nums ${bold ? 'font-black' : 'font-bold'}`} style={{ textAlign: 'right', color: value < 0 ? 'var(--brand-red)' : 'var(--charcoal)' }}>
         {money(value)}
       </span>
-    </div>
-  );
-}
-
-/** "Where every £1 goes" — the period's revenue split into each cost and
- *  what's left as profit, as one stacked bar with a pence-per-£1 legend. */
-function PoundSplit({ current }: { current: TrueCostResult }) {
-  if (current.revenue <= 0) {
-    return <p className="text-xs text-muted m-0">Appears once shifts in this period have a load rate.</p>;
-  }
-  const parts = [
-    { label: 'Wages', value: current.payroll, color: 'var(--brand-red)' },
-    { label: 'NI & pension', value: current.oncost, color: 'rgba(204, 0, 0, 0.5)' },
-    { label: 'Fuel', value: current.fuel, color: '#F59E0B' },
-    { label: 'Fixed costs', value: current.fixed, color: 'var(--charcoal-light)' },
-    { label: 'Profit', value: Math.max(0, current.profit), color: '#10B981' },
-  ].filter(p => p.value > 0);
-  const scale = Math.max(current.revenue, current.totalCost, 1);
-  return (
-    <>
-      <div className="pound-split" role="img" aria-label="Revenue split into costs and profit">
-        {parts.map(p => (
-          <span key={p.label} title={`${p.label}: ${money(p.value)}`} style={{ width: `${(p.value / scale) * 100}%`, background: p.color }} />
-        ))}
-      </div>
-      <ul className="tp-legend">
-        {parts.map(p => (
-          <li key={p.label}>
-            <span className="flex items-center" style={{ gap: '8px' }}>
-              <span style={{ width: '9px', height: '9px', borderRadius: '3px', background: p.color, display: 'inline-block' }} />
-              {p.label}
-            </span>
-            <span className="tabular-nums">
-              <span className="text-muted">{money(p.value)}</span>
-              <strong className="text-primary" style={{ display: 'inline-block', minWidth: '42px', textAlign: 'right' }}>{Math.round((p.value / current.revenue) * 100)}p</strong>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-/** Per-shift and per-truck-day unit economics for the period. */
-function UnitEconomics({ current }: { current: TrueCostResult }) {
-  const perShift = (v: number) => (current.shiftCount > 0 ? money(v / current.shiftCount) : '—');
-  const tiles = [
-    { label: 'Revenue / shift', value: perShift(current.revenue) },
-    { label: 'Cost / shift', value: perShift(current.totalCost) },
-    { label: 'Profit / shift', value: perShift(current.profit), bad: current.profit < 0 },
-    { label: 'Profit / truck-day', value: current.truckDays > 0 ? money(current.profit / current.truckDays) : '—', bad: current.profit < 0 },
-  ];
-  return (
-    <div className="unit-econ">
-      {tiles.map(t => (
-        <div key={t.label}>
-          <p className="text-xs text-muted m-0">{t.label}</p>
-          <p className="font-black m-0 tabular-nums" style={{ fontSize: '17px', color: t.bad ? 'var(--brand-red)' : 'var(--charcoal)' }}>{t.value}</p>
-        </div>
-      ))}
     </div>
   );
 }

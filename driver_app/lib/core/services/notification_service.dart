@@ -61,6 +61,29 @@ class NotificationService {
     await _plugin.cancel(_trackingLostId);
   }
 
+  static const int _restOverId = 1900;
+
+  /// Tells the driver, even with the app closed, that a night out rest is over.
+  static Future<void> scheduleRestOver(DateTime at) async {
+    if (kIsWeb) return;
+    await initialize();
+    await _plugin.zonedSchedule(
+      _restOverId,
+      'Your rest is complete',
+      'You can now start your new day. End your night out in Tachyo when you begin.',
+      tz.TZDateTime.from(at.toUtc(), tz.UTC),
+      const NotificationDetails(android: _loadReminderChannel, iOS: DarwinNotificationDetails(interruptionLevel: InterruptionLevel.timeSensitive)),
+      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+
+  static Future<void> cancelRestOver() async {
+    if (kIsWeb) return;
+    await initialize();
+    await _plugin.cancel(_restOverId);
+  }
+
   static Future<void> initialize() async {
     if (kIsWeb || _initialized) return;
     tzdata.initializeTimeZones();

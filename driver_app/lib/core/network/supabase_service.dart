@@ -56,275 +56,70 @@ class SupabaseService {
   static Map<String, dynamic>? _mockActiveShift;
   static const String _mockRateProfile = 'LWR';
 
-  /// Authenticate driver with company code + ID + PIN (or Offline Mock fallback).
-  /// The company code namespaces the synthetic Supabase Auth email so two
-  /// different companies can each have their own "DRV-001".
-  static Future<Map<String, dynamic>> driverLogin({
-    required String companyCode,
-    required String driverId,
-    required String pin,
-  }) async {
+  /// E-mails a 6-digit sign-in code to a driver (migration 107). The answer
+  /// is the same whether or not the address is on file.
+  static Future<Map<String, dynamic>> requestEmailCode(String email) async {
+    if (isMockMode) return {'success': true};
+    try {
+      final response = await client.functions.invoke('driver-email-login', body: {
+        'action': 'request',
+        'email': email.trim().toLowerCase(),
+      });
+      final data = response.data;
+      if (data is Map && data['error'] != null) return {'success': false, 'error': data['error']};
+      return {'success': true};
+    } on FunctionException catch (e) {
+      final details = e.details;
+      final message = (details is Map && details['error'] != null) ? details['error'].toString() : 'Could not send the code.';
+      return {'success': false, 'error': message};
+    } catch (e) {
+      return {'success': false, 'error': 'Could not send the code — check your signal and try again.'};
+    }
+  }
+
+  /// Exchanges the e-mailed code for a real session. The session is saved on
+  /// the phone and renewed in the background until the driver logs out.
+  static Future<Map<String, dynamic>> verifyEmailCode({required String email, required String code}) async {
     if (isMockMode) {
-      await Future.delayed(const Duration(milliseconds: 800)); // Simulate delay
-      
-      final normalizedId = driverId.trim().toUpperCase();
-      if (normalizedId == 'DRV-001' && pin == '123456') {
-        _mockDriverId = 'drv-uuid-mock-john-smith';
-        _mockDriverName = 'John Smith (Offline Mock)';
-        return {
-          'success': true,
-          'driver': {
-            'id': _mockDriverId,
-            'driver_id': 'DRV-001',
-            'full_name': _mockDriverName,
-            'rate_profile': _mockRateProfile,
-          },
-        };
-      }
+      if (code.trim() != '123456') return {'success': false, 'error': 'Wrong code (mock: 123456).'};
+      _mockDriverId = 'drv-uuid-mock-john-smith';
+      _mockDriverName = 'John Smith (Offline Mock)';
       return {
-        'success': false,
-        'error': 'Invalid Company Code, Employee ID or PIN (Mock Hint: use any company code with DRV-001 / 123456)',
+        'success': true,
+        'driver': {'id': _mockDriverId, 'driver_id': 'DRV-001', 'full_name': _mockDriverName, 'rate_profile': _mockRateProfile},
       };
     }
-
     try {
-      final cleanCompanyCode = companyCode.trim().toLowerCase();
-      final cleanDriverIdUpper = driverId.trim().toUpperCase();
-      final email = '${driverId.trim().toLowerCase()}@$cleanCompanyCode.driver.internal';
-
-      // Lock-out gate (migration 065). Refuse to try the password when
-      // the account is locked so a stubborn attacker can't count wrong
-      // PINs by pressing sign-in in a loop.
-      try {
-        final lock = await client.rpc('driver_lock_state', params: {
-          'p_company_slug': cleanCompanyCode,
-          'p_driver_id': cleanDriverIdUpper,
-        });
-        final rows = (lock is List) ? lock : const [];
-        if (rows.isNotEmpty) {
-          final untilStr = rows.first['locked_until']?.toString();
-          if (untilStr != null && untilStr.isNotEmpty) {
-            final until = DateTime.tryParse(untilStr);
-            if (until != null && until.isAfter(DateTime.now())) {
-              final mins = ((until.difference(DateTime.now()).inSeconds + 59) ~/ 60).clamp(1, 999);
-              return {'success': false, 'error': 'Too many wrong PINs. Try again in $mins minute${mins == 1 ? '' : 's'}. If you\'ve forgotten it, tap "Forgot PIN".'};
-            }
-          }
-        }
-      } catch (_) {
-        // Non-fatal: fall through, the real auth call still guards.
-      }
-
-      String? authErrorCode;
-      final response = await client.auth.signInWithPassword(
-        email: email,
-        password: pin.trim(),
-      ).catchError((e) {
-        if (e is AuthException) authErrorCode = e.code;
-        return AuthResponse();
-      });
-
-      // A deactivated driver's login is banned (migration 091). Say so,
-      // rather than "wrong PIN", and don't count it as a failed attempt.
-      if (authErrorCode == 'user_banned') {
-        return {'success': false, 'error': deactivatedMessage};
-      }
-
-      final session = response.session;
-      if (session == null) {
-        // Wrong PIN — record the failure and return a shaped lock-out
-        // response, then keep the "wrong id or PIN" wording for the app.
-        // We're signed out here, so this goes through the pre-sign-in RPC
-        // (migration 085) rather than reading the drivers table directly.
-        try {
-          final state = await client.rpc('register_driver_login_failure', params: {
-            'p_company_slug': cleanCompanyCode,
-            'p_driver_id': cleanDriverIdUpper,
-          });
-          final rows = (state is List) ? state : const [];
-          if (rows.isNotEmpty) {
-            final row = rows.first as Map;
-            if (row['pin_pending'] == true) {
-              return {'success': false, 'pin_pending': true, 'error': "Your PIN isn't set up yet. Tap \"I have an activation code\" below."};
-            }
-            final untilStr = row['locked_until']?.toString();
-            if (untilStr != null && untilStr.isNotEmpty) {
-              final until = DateTime.tryParse(untilStr);
-              if (until != null) {
-                final mins = ((until.difference(DateTime.now()).inSeconds + 59) ~/ 60).clamp(1, 999);
-                return {'success': false, 'error': 'Too many wrong PINs. Try again in $mins minute${mins == 1 ? '' : 's'}. If you\'ve forgotten it, tap "Forgot PIN".'};
-              }
-            }
-            final remaining = row['attempts_remaining'];
-            if (remaining is int && remaining > 0 && remaining <= 3) {
-              return {'success': false, 'error': 'Wrong PIN. $remaining attempt${remaining == 1 ? '' : 's'} before this account is locked.'};
-            }
-          }
-        } catch (_) {}
-        return {'success': false, 'error': 'Wrong Driver ID or PIN.'};
-      }
-
-      // Successful sign-in — clear the lock-out counter.
-      try {
-        await client.rpc('clear_pin_failures', params: {'p_driver_id': session.user.id});
-      } catch (_) {}
-
-      {
-        final driverUuid = session.user.id;
-
-        // Fetch driver profile
-        final profile = await client
-            .from('drivers')
-            .select()
-            .eq('id', driverUuid)
-            .single();
-
-        final String rateType = (profile['rate_type'] != null && profile['rate_type'].toString().isNotEmpty)
-            ? profile['rate_type'].toString()
-            : 'Hourly';
-        final double? fixedRate = (profile['fixed_rate'] as num?)?.toDouble();
-        final double hourlyRate = (profile['hourly_rate'] as num?)?.toDouble()
-            ?? (profile['mon_fri_rate'] as num?)?.toDouble()
-            ?? 16.00;
-        double monFriRate = (profile['mon_fri_rate'] as num?)?.toDouble() ?? hourlyRate;
-        double satRate = (profile['saturday_rate'] as num?)?.toDouble()
-            ?? (profile['sat_rate'] as num?)?.toDouble()
-            ?? (monFriRate + 1.0);
-        double sunRate = (profile['sunday_rate'] as num?)?.toDouble()
-            ?? (profile['sun_rate'] as num?)?.toDouble()
-            ?? (monFriRate + 2.0);
-
-        try {
-          final rateRow = await client
-              .from('employee_rates')
-              .select('mon_fri_rate, sat_rate, sun_rate, rate_type, agency_name')
-              .eq('driver_id', driverUuid)
-              .maybeSingle();
-
-          if (rateRow != null) {
-            monFriRate = (rateRow['mon_fri_rate'] as num?)?.toDouble() ?? monFriRate;
-            satRate = (rateRow['sat_rate'] as num?)?.toDouble() ?? satRate;
-            sunRate = (rateRow['sun_rate'] as num?)?.toDouble() ?? sunRate;
-          }
-        } catch (e) {
-          debugPrint('employee_rates fetch (non-fatal): $e');
-        }
-
-        return {
-          'success': true,
-          'driver': {
-            'id': driverUuid,
-            'driver_id': profile['driver_id'],
-            'name': profile['full_name'],
-            'full_name': profile['full_name'],
-            'rate_type': rateType,
-            'fixed_rate': fixedRate,
-            'hourly_rate': hourlyRate,
-            'mon_fri_rate': monFriRate,
-            'sat_rate': satRate,
-            'sun_rate': sunRate,
-            'agency_name': profile['agency_name'],
-            'rate_profile': profile['rate_profile'] ?? 'LWR',
-            'organization_id': profile['organization_id'],
-          },
-        };
-      }
-    } on AuthException catch (e) {
-      debugPrint('AUTH EXCEPTION: ${e.message}');
-      return {
-        'success': false,
-        'error': e.message,
-      };
-    } catch (e) {
-      debugPrint('LOGIN EXCEPTION: $e');
-      return {
-        'success': false,
-        'error': 'Connection error. Check your network.',
-      };
-    }
-  }
-
-  /// Checks an activation code (migration 065). Returns
-  /// `{success: true}` when the code is currently valid, so the app can
-  /// show the "Choose your PIN" screen without using the code up.
-  static Future<Map<String, dynamic>> verifyActivationCode({
-    required String driverId,
-    required String code,
-  }) async {
-    if (isMockMode) return {'success': true};
-    try {
-      final response = await client.functions.invoke('driver-activate', body: {
+      final response = await client.functions.invoke('driver-email-login', body: {
         'action': 'verify',
-        'driver_id': driverId,
-        'code': code,
+        'email': email.trim().toLowerCase(),
+        'code': code.trim(),
       });
       final data = response.data;
-      if (data is Map && data['error'] != null) return {'success': false, 'error': data['error']};
-      return {'success': true};
+      if (data is! Map || data['token_hash'] == null) {
+        return {'success': false, 'error': (data is Map ? data['error'] : null) ?? 'Login failed'};
+      }
+      final auth = await client.auth.verifyOTP(
+        tokenHash: data['token_hash'].toString(),
+        type: OtpType.magiclink,
+      );
+      final uid = auth.session?.user.id;
+      if (uid == null) return {'success': false, 'error': 'Login failed. Ask for a new code.'};
+      final profile = await fetchDriverProfile(uid);
+      if (profile['success'] != true) {
+        await client.auth.signOut();
+        return {'success': false, 'error': profile['error'] ?? 'Could not load your profile.'};
+      }
+      return {'success': true, 'driver': profile['driver']};
     } on FunctionException catch (e) {
       final details = e.details;
-      final message = (details is Map && details['error'] != null) ? details['error'].toString() : (e.reasonPhrase ?? 'That activation code isn\'t valid.');
+      final message = (details is Map && details['error'] != null) ? details['error'].toString() : 'Could not check the code.';
       return {'success': false, 'error': message};
+    } on AuthException catch (e) {
+      return {'success': false, 'error': e.code == 'user_banned' ? deactivatedMessage : e.message};
     } catch (e) {
-      return {'success': false, 'error': 'Could not check the code — try again.'};
-    }
-  }
-
-  /// Consumes the activation code and sets the driver's chosen PIN.
-  static Future<Map<String, dynamic>> setPinFromActivationCode({
-    required String driverId,
-    required String code,
-    required String pin,
-  }) async {
-    if (isMockMode) return {'success': true};
-    try {
-      final response = await client.functions.invoke('driver-activate', body: {
-        'action': 'set_pin',
-        'driver_id': driverId,
-        'code': code,
-        'pin': pin,
-      });
-      final data = response.data;
-      if (data is Map && data['error'] != null) return {'success': false, 'error': data['error']};
-      return {'success': true};
-    } on FunctionException catch (e) {
-      final details = e.details;
-      final message = (details is Map && details['error'] != null) ? details['error'].toString() : (e.reasonPhrase ?? 'Could not save your PIN.');
-      return {'success': false, 'error': message};
-    } catch (e) {
-      return {'success': false, 'error': 'Could not save your PIN — check your signal and try again.'};
-    }
-  }
-
-  /// Driver's own "I forgot my PIN". Just files a request in the admin
-  /// Alert Panel — the driver still needs a fresh activation code before
-  /// they can sign in. Requires a temporary auth session, so we sign in
-  /// with a special anonymous handshake first. In practice we call this
-  /// from the PIN entry / activate screen when the driver isn't signed
-  /// in, so we fall back to writing directly through the anon key when
-  /// there's no session.
-  static Future<Map<String, dynamic>> requestPinReset({required String driverId, String? companyCode}) async {
-    if (isMockMode) return {'success': true};
-    try {
-      // Uses driver-activate as a stateless entry: it doesn't need a
-      // valid activation code to receive a "forgot" ping (see the
-      // function's `forgot` action). Falls back to a direct write only
-      // if the driver already has a session.
-      final response = await client.functions.invoke('driver-activate', body: {
-        'action': 'forgot',
-        'driver_id': driverId,
-        // Driver IDs are only unique per company — this picks the right one.
-        if (companyCode != null && companyCode.isNotEmpty) 'company_code': companyCode,
-      });
-      final data = response.data;
-      if (data is Map && data['error'] != null) return {'success': false, 'error': data['error']};
-      return {'success': true};
-    } on FunctionException catch (e) {
-      final details = e.details;
-      final message = (details is Map && details['error'] != null) ? details['error'].toString() : (e.reasonPhrase ?? 'Could not send the reset request.');
-      return {'success': false, 'error': message};
-    } catch (e) {
-      return {'success': false, 'error': 'Could not send the reset request — check your signal.'};
+      debugPrint('verifyEmailCode: $e');
+      return {'success': false, 'error': 'Connection error. Check your network.'};
     }
   }
 
@@ -343,14 +138,13 @@ class SupabaseService {
     }
   }
 
-  /// Same request from the login screen, signed out. The company code and
-  /// Driver ID identify the account; the answer never says whether they matched.
-  static Future<Map<String, dynamic>> requestAccountDeletionPublic({required String companyCode, required String driverId, String? reason}) async {
+  /// Same request from the login screen, signed out. The e-mail identifies
+  /// the account; the answer never says whether it matched.
+  static Future<Map<String, dynamic>> requestAccountDeletionPublic({required String email, String? reason}) async {
     if (isMockMode) return {'success': true};
     try {
-      await client.rpc('request_account_deletion_public', params: {
-        'p_company_code': companyCode.trim(),
-        'p_driver_id': driverId.trim(),
+      await client.rpc('request_account_deletion_by_email', params: {
+        'p_email': email.trim().toLowerCase(),
         'p_reason': (reason == null || reason.trim().isEmpty) ? null : reason.trim(),
       });
       return {'success': true};
@@ -371,60 +165,6 @@ class SupabaseService {
       return;
     }
     await client.auth.signOut();
-  }
-
-  /// Change PIN — used by the driver's own Settings screen. Signed-in
-  /// drivers only, no activation code needed. Runs the same easy-PIN
-  /// check as the server so 123456 / 111111 / 121212 etc. are refused
-  /// consistently (migration 065).
-  static Future<Map<String, dynamic>> updateDriverPin({
-    required String driverIdOrUuid,
-    required String newPin,
-  }) async {
-    if (isMockMode) return {'success': true};
-
-    final cleanPin = newPin.trim();
-    if (!RegExp(r'^\d{6}$').hasMatch(cleanPin)) {
-      return {'success': false, 'error': 'Your PIN must be 6 digits.'};
-    }
-    try {
-      final easy = await client.rpc('is_pin_easy', params: {'p_pin': cleanPin});
-      if (easy == true) {
-        return {'success': false, 'error': 'That PIN is too easy to guess. Pick a mix of digits.'};
-      }
-    } catch (_) {
-      // If the check can't run, fall through — the server enforces on
-      // write anyway.
-    }
-
-    try {
-      final user = client.auth.currentUser;
-      if (user == null) return {'success': false, 'error': 'You need to sign in again before changing your PIN.'};
-
-      // pin_hash is behind RLS admins own, so the driver's own change
-      // goes through a SECURITY DEFINER function that writes the row
-      // and clears any lock-out state (migration 065). It runs first: it
-      // also validates the PIN server-side, and if it fails the sign-in
-      // password must not have changed already — otherwise the driver is
-      // told the change failed while their old PIN no longer works.
-      await client.rpc('change_own_pin', params: {'p_new_pin': cleanPin});
-
-      // Supabase Auth password — used by signInWithPassword. A retry after
-      // a half-finished attempt can hit "same password"; that already
-      // means the sign-in PIN is the new one.
-      try {
-        await client.auth.updateUser(UserAttributes(password: cleanPin));
-      } on AuthException catch (e) {
-        if (e.code != 'same_password') rethrow;
-      }
-
-      return {'success': true};
-    } on PostgrestException catch (e) {
-      return {'success': false, 'error': e.message};
-    } catch (e) {
-      debugPrint('updateDriverPin error: $e');
-      return {'success': false, 'error': 'Could not save your PIN. Try again.'};
-    }
   }
 
   /// Get current authenticated driver ID
@@ -1316,7 +1056,7 @@ class SupabaseService {
   /// Which walk-around checks ('start_of_shift' / 'end_of_shift') have
   /// been fully submitted (not just saved as a draft) for this shift —
   /// drives the "complete your skipped check" quick action.
-  static Future<Set<String>> fetchCompletedWalkaroundTypes(String shiftId) async {
+  static Future<Set<String>?> fetchCompletedWalkaroundTypes(String shiftId) async {
     if (isMockMode) return <String>{};
     try {
       final rows = await client
@@ -1327,7 +1067,7 @@ class SupabaseService {
       return {for (final r in rows as List) r['check_type'] as String};
     } catch (e) {
       debugPrint('fetchCompletedWalkaroundTypes failed: $e');
-      return <String>{};
+      return null;
     }
   }
 

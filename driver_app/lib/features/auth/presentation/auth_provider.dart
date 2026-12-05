@@ -209,66 +209,22 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> login(String companyCode, String driverId, String pin) async {
-    // Validation
-    final cleanCompanyCode = companyCode.trim();
-    final cleanId = driverId.trim();
-    if (cleanCompanyCode.isEmpty) {
-      state = const AuthState(
-        status: AuthStatus.error,
-        errorMessage: 'Please enter your Company Code',
-      );
-      return;
-    }
-    if (cleanId.isEmpty) {
-      state = const AuthState(
-        status: AuthStatus.error,
-        errorMessage: 'Please enter your Username or Employee ID',
-      );
-      return;
-    }
-    if (pin.trim().isEmpty) {
-      state = const AuthState(
-        status: AuthStatus.error,
-        errorMessage: 'Please enter your PIN',
-      );
-      return;
-    }
-
+  /// Sign in with the code e-mailed to the driver (migration 107).
+  Future<void> loginWithEmailCode(String email, String code) async {
     state = const AuthState(status: AuthStatus.loading);
-
-    final result = await SupabaseService.driverLogin(
-      companyCode: cleanCompanyCode,
-      driverId: cleanId,
-      pin: pin.trim(),
-    );
-
-    if (result['success'] == true) {
-      // Save persistent login session locally — restored indefinitely by
-      // checkSession() on every future launch; there is no expiry to enforce.
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('session_company_code', cleanCompanyCode);
-        await prefs.setString('session_driver_id', cleanId);
-        await prefs.setString('session_login_time', DateTime.now().toIso8601String());
-      } catch (_) {
-        // Safe to ignore, fallback to normal lifecycle if shared preferences fails
-      }
-
-      if (result['driver'] != null) {
-        unawaited(_cacheDriverProfile(result['driver']));
-      }
-
-      state = AuthState(
-        status: AuthStatus.authenticated,
-        driver: result['driver'],
-      );
-    } else {
-      state = AuthState(
-        status: AuthStatus.error,
-        errorMessage: result['error'] ?? 'Login failed',
-      );
+    final result = await SupabaseService.verifyEmailCode(email: email, code: code);
+    if (result['success'] != true || result['driver'] == null) {
+      state = AuthState(status: AuthStatus.error, errorMessage: result['error']?.toString() ?? 'Login failed');
+      return;
     }
+    final driver = Map<String, dynamic>.from(result['driver'] as Map);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('session_driver_id', (driver['id'] ?? '').toString());
+      await prefs.setString('session_login_time', DateTime.now().toIso8601String());
+    } catch (_) {}
+    unawaited(_cacheDriverProfile(driver));
+    state = AuthState(status: AuthStatus.authenticated, driver: driver);
   }
 
   Future<void> logout() async {
@@ -278,7 +234,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     // network call (see checkSession, which deliberately does not call this).
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('session_company_code');
+      await prefs.remove('session_company_code'); // written by older builds
       await prefs.remove('session_driver_id');
       await prefs.remove('session_login_time');
       await prefs.remove('session_driver_cache');

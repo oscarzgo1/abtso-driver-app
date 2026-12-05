@@ -1,8 +1,12 @@
 import { useState } from 'react';
-import { X, UploadCloud, FileSpreadsheet, CircleCheck, AlertTriangle, KeyRound, Download } from 'lucide-react';
+import { X, UploadCloud, FileSpreadsheet, CircleCheck, AlertTriangle } from 'lucide-react';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { supabase, isMockMode } from '../App';
+import {
+  DETAIL_FIELDS, FORM_HEADERS, cleanPhone, hasDetails, mapDetailColumns, normalizeHeader,
+  readCell, saveDriverDetails, type DriverDetails,
+} from '../lib/driver-details';
 
 // ============================================================
 // Driver Bulk Import — reads a company's existing driver
@@ -17,20 +21,21 @@ import { supabase, isMockMode } from '../App';
 // names per field, so "Name" / "Full Name" / "Employee Name" all
 // resolve to the same thing without the admin picking a preset.
 //
-// IMPORTANT — activation codes, not PINs: since migration 065,
-// admins can no longer set a driver's PIN directly (bulk import
-// included — any PIN/password column in the uploaded file is
-// ignored). create-driver instead issues a one-time activation
-// code per row, exactly like the single Add Employee flow; the
-// driver enters it in the app and picks their own 6-digit PIN.
-// Codes are only ever returned once, in this response, so the
-// results screen is the only place to see or export them —
-// downloadable as a CSV and openable as a printable list in a new
-// tab to hand to drivers.
+// Sign-in (migration 107): every driver needs their own e-mail
+// address — the app sends the sign-in code there, so there are no PINs
+// or activation codes to hand out.
+//
+// The company's "Driver registration form" (Google Sheets, downloaded as
+// .xlsx or .csv) can be dropped in as it is: its columns are read by
+// heading (lib/driver-details.ts). Someone who filled the form in more
+// than once becomes one driver, the newest answer winning. A driver
+// already in the database (same e-mail) gets their details updated;
+// their name, sign-in and pay are left alone.
 // ============================================================
 
 interface FieldAliases {
   full_name: string[];
+  email: string[];
   phone: string[];
   driver_id: string[];
   profession: string[];
@@ -40,7 +45,8 @@ interface FieldAliases {
 }
 
 const ALIASES: FieldAliases = {
-  full_name: ['full name', 'name', 'employee name', 'driver name'],
+  full_name: ['name and surname', 'full name', 'name', 'employee name', 'driver name'],
+  email: ['email', 'e-mail', 'email address', 'e-mail address', 'mail'],
   phone: ['phone', 'phone number', 'mobile', 'mobile number', 'contact number'],
   driver_id: ['driver id', 'driver_id', 'username', 'employee id', 'employee code', 'id', 'code'],
   profession: ['role', 'profession', 'position', 'job title'],
@@ -54,38 +60,39 @@ const VALID_PROFESSIONS = ['driver', 'mechanic', 'logistics'];
 interface ParsedDriverRow {
   rowIndex: number;
   full_name: string;
+  email: string;
   phone: string;
   driver_id: string;
   profession: string;
   rate_type: 'Hourly' | 'Fixed Shift Rate (Day Rate)';
-  base_rate: number;
+  /** null when the file gives no rate: the default chosen on screen applies. */
+  base_rate: number | null;
   agency_name: string;
+  details: DriverDetails;
+  /** How many rows of the file were merged into this one. */
+  copies: number;
+  /** Set when this e-mail is already in the database. */
+  existingId: string | null;
 }
 
 interface ImportOutcome {
   driver_id: string;
   full_name: string;
-  phone: string;
-  activation_code: string | null;
+  email: string;
   ok: boolean;
+  updated?: boolean;
   reason?: string;
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-}
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-function normalizeHeader(h: string): string {
-  return h.trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function findColumn(headers: string[], aliases: string[]): string | null {
-  const normalized = headers.map(h => ({ raw: h, norm: normalizeHeader(h) }));
+function findColumn(headers: string[], aliases: string[]): number {
+  const normalized = headers.map(normalizeHeader);
   for (const alias of aliases) {
-    const hit = normalized.find(h => h.norm === alias);
-    if (hit) return hit.raw;
+    const i = normalized.indexOf(alias);
+    if (i >= 0) return i;
   }
-  return null;
+  return -1;
 }
 
 // Same slugify rule the single Add Employee form uses for its
@@ -95,24 +102,144 @@ function slugifyDriverId(name: string): string {
   return name
     .toLowerCase()
     .trim()
+    .replace(/ł/g, 'l')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, '.')
     .replace(/[^a-z0-9.]/g, '');
 }
 
-const SAMPLE_CSV =
-  'Full Name,Phone,Role,Driver ID,Rate Type,Base Rate,Agency\n' +
-  'John Jones,+44 7700 900100,driver,,Hourly,16.00,Direct\n' +
-  'Maria Kowalski,+44 7700 900101,driver,,Hourly,16.50,Direct\n';
+/** A sheet as rows of cells: the stored value, and the text the sheet shows. */
+export interface Grid { raw: unknown[][]; text: string[][] }
+
+const looksLikeDriverList = (headers: string[]) =>
+  findColumn(headers, ALIASES.full_name) >= 0 && findColumn(headers, ALIASES.email) >= 0;
+
+async function readGrid(file: File): Promise<Grid> {
+  if (!/\.xlsx?$/i.test(file.name)) {
+    const rows = Papa.parse<string[]>(await file.text(), { skipEmptyLines: 'greedy' }).data;
+    return { raw: rows, text: rows };
+  }
+  const workbook = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+  // The registration workbook has other tabs too: take the driver list.
+  const isDrivers = (n: string) => Number(/^drivers$/i.test(n.trim()));
+  const names = [...workbook.SheetNames].sort((a, b) => isDrivers(b) - isDrivers(a));
+  const read = (name: string): Grid => {
+    const sheet = workbook.Sheets[name];
+    const options = { header: 1, defval: '', blankrows: false } as const;
+    return {
+      raw: XLSX.utils.sheet_to_json<unknown[]>(sheet, { ...options, raw: true }),
+      text: XLSX.utils.sheet_to_json<string[]>(sheet, { ...options, raw: false }),
+    };
+  };
+  for (const name of names) {
+    const grid = read(name);
+    if (grid.text.length > 0 && looksLikeDriverList(grid.text[0].map(String))) return grid;
+  }
+  return read(names[0]);
+}
+
+function parseDriverRows(grid: Grid, existing: ExistingEmployee[]): ParsedDriverRow[] {
+  const headers = (grid.text[0] ?? []).map(String);
+  const col = Object.fromEntries(
+    (Object.keys(ALIASES) as (keyof FieldAliases)[]).map(k => [k, findColumn(headers, ALIASES[k])]),
+  ) as Record<keyof FieldAliases, number>;
+  if (col.full_name < 0) throw new Error('Couldn\'t find a name column: expected a heading like "Name and Surname" or "Full Name".');
+  if (col.email < 0 || col.phone < 0) throw new Error('The file needs an e-mail and a phone column. Download the template to see the columns.');
+  const detailCols = mapDetailColumns(headers);
+
+  const entries = grid.text.slice(1).map((cells, n) => {
+    const raw = grid.raw[n + 1] ?? [];
+    const text = (i: number) => (i < 0 ? '' : String(cells[i] ?? '').trim());
+    const details: DriverDetails = {};
+    const notes: string[] = [];
+    for (const field of DETAIL_FIELDS) {
+      const i = detailCols[field.key];
+      if (i === undefined) continue;
+      const cell = readCell(field, raw[i], String(cells[i] ?? ''));
+      if (cell.value) details[field.key] = cell.value;
+      if (cell.note) notes.push(cell.note);
+    }
+    if (notes.length) details.import_notes = notes.join('; ');
+
+    const rawProfession = text(col.profession).toLowerCase();
+    const rate_type: ParsedDriverRow['rate_type'] = text(col.rate_type).toLowerCase().startsWith('fixed') ? 'Fixed Shift Rate (Day Rate)' : 'Hourly';
+    const rawRate = text(col.base_rate).replace(/[£,\s]/g, '');
+    return {
+      order: n,
+      full_name: text(col.full_name).replace(/\s+/g, ' '),
+      email: text(col.email).toLowerCase().replace(/\s+/g, ''),
+      phone: cleanPhone(text(col.phone)),
+      driver_id: text(col.driver_id),
+      profession: VALID_PROFESSIONS.includes(rawProfession) ? rawProfession : 'driver',
+      rate_type,
+      base_rate: rawRate && !Number.isNaN(Number(rawRate)) ? Number(rawRate) : null,
+      agency_name: text(col.agency) || 'Direct',
+      details,
+    };
+  }).filter(e => e.full_name || e.email);
+
+  // One person per e-mail: oldest answer first, so that later ones overwrite.
+  entries.sort((a, b) => (a.details.registered_at ?? '').localeCompare(b.details.registered_at ?? '') || a.order - b.order);
+  const people = new Map<string, (typeof entries)[number] & { copies: number }>();
+  for (const e of entries) {
+    const key = EMAIL_RE.test(e.email) ? e.email : `row-${e.order}`;
+    const before = people.get(key);
+    people.set(key, !before ? { ...e, copies: 1 } : {
+      ...e,
+      order: before.order,
+      full_name: e.full_name || before.full_name,
+      phone: e.phone || before.phone,
+      driver_id: e.driver_id || before.driver_id,
+      base_rate: e.base_rate ?? before.base_rate,
+      details: { ...before.details, ...e.details, import_notes: e.details.import_notes },
+      copies: before.copies + 1,
+    });
+  }
+
+  const byEmail = new Map(existing.filter(x => x.email).map(x => [x.email!.toLowerCase(), x]));
+  const usedIds = new Set(existing.map(x => x.driver_id.toUpperCase()));
+  return [...people.values()].sort((a, b) => a.order - b.order).map(({ order, ...person }) => {
+    const known = byEmail.get(person.email);
+    let driver_id = known?.driver_id ?? slugifyDriverId(person.driver_id || person.full_name);
+    if (!known) {
+      // Two people can share a name: number the repeat.
+      const base = driver_id;
+      for (let n = 2; usedIds.has(driver_id.toUpperCase()); n += 1) driver_id = `${base}${n}`;
+      usedIds.add(driver_id.toUpperCase());
+    }
+    return { ...person, rowIndex: order, driver_id, existingId: known?.id ?? null };
+  });
+}
+
+/** The template's columns: the registration form's own, then pay and access. */
+const EXTRA_COLUMNS = ['Role', 'Driver ID', 'Rate Type', 'Base Rate', 'Agency'];
+const TEMPLATE_HEADERS = [...FORM_HEADERS, ...EXTRA_COLUMNS];
+
+const SAMPLE_ROW: Record<string, string> = {
+  'Email address': 'john.jones@example.com',
+  'Name and Surname': 'John Jones',
+  'Phone number': '07700 900100',
+  'Post Code': 'DN1 1AA',
+  'CPC Expiry date': '31/12/2029',
+  'Role': 'driver',
+  'Rate Type': 'Hourly',
+  'Base Rate': '16.00',
+  'Agency': 'Direct',
+};
+
+export interface ExistingEmployee { id: string; driver_id: string; email?: string | null }
 
 interface DriverBulkImportModalProps {
-  existingDriverIds: string[];
+  organizationId: string | null;
+  existing: ExistingEmployee[];
+  /** Payroll admins only: the documents, licence and bank columns. */
+  canSaveDetails: boolean;
   onClose: () => void;
   onImported: () => void;
 }
 
-export default function DriverBulkImportModal({ existingDriverIds, onClose, onImported }: DriverBulkImportModalProps) {
+export default function DriverBulkImportModal({ organizationId, existing, canSaveDetails, onClose, onImported }: DriverBulkImportModalProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [rows, setRows] = useState<ParsedDriverRow[] | null>(null);
@@ -121,102 +248,23 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(0);
   const [outcomes, setOutcomes] = useState<ImportOutcome[] | null>(null);
+  const [defaultRate, setDefaultRate] = useState('16.00');
 
-  const existingIdSet = new Set(existingDriverIds.map(id => id.toUpperCase()));
+  const existingIdSet = new Set(existing.map(e => e.driver_id.toUpperCase()));
 
-  const idIsTaken = (id: string, exceptRowIndex: number) =>
-    existingIdSet.has(id.toUpperCase()) ||
-    (rows?.some(r => r.rowIndex !== exceptRowIndex && r.driver_id.toUpperCase() === id.toUpperCase()) ?? false);
+  const idIsTaken = (row: ParsedDriverRow) =>
+    !row.existingId && (
+      existingIdSet.has(row.driver_id.toUpperCase()) ||
+      (rows?.some(r => r.rowIndex !== row.rowIndex && r.driver_id.toUpperCase() === row.driver_id.toUpperCase()) ?? false));
 
   const processFile = async (file: File) => {
     setError('');
     setIsProcessing(true);
     setFileName(file.name);
     try {
-      let rawRows: Record<string, any>[] = [];
-      const isXlsx = /\.xlsx?$/i.test(file.name);
-      if (isXlsx) {
-        const buf = await file.arrayBuffer();
-        const workbook = XLSX.read(new Uint8Array(buf), { type: 'array' });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '' }) as Record<string, any>[];
-      } else {
-        const text = await file.text();
-        const result = Papa.parse<Record<string, any>>(text, { header: true, skipEmptyLines: true });
-        rawRows = result.data;
-      }
-
-      if (rawRows.length === 0) {
-        setError('That file has no rows Claude could read.');
-        setIsProcessing(false);
-        return;
-      }
-
-      const headers = Object.keys(rawRows[0]);
-      const nameCol = findColumn(headers, ALIASES.full_name);
-      const phoneCol = findColumn(headers, ALIASES.phone);
-      const idCol = findColumn(headers, ALIASES.driver_id);
-      const professionCol = findColumn(headers, ALIASES.profession);
-      const rateTypeCol = findColumn(headers, ALIASES.rate_type);
-      const baseRateCol = findColumn(headers, ALIASES.base_rate);
-      const agencyCol = findColumn(headers, ALIASES.agency);
-
-      if (!nameCol) {
-        setError("Couldn't find a name column — expected a header like \"Full Name\" or \"Name\".");
-        setIsProcessing(false);
-        return;
-      }
-
-      const usedIds = new Set<string>();
-      const parsed: ParsedDriverRow[] = rawRows
-        .map((row, i) => {
-          const full_name = String(row[nameCol] ?? '').trim();
-          if (!full_name) return null;
-
-          const rawId = idCol ? String(row[idCol] ?? '').trim() : '';
-          let driver_id = rawId ? slugifyDriverId(rawId) : slugifyDriverId(full_name);
-          // A file can list the same name/ID twice, or the slug of two
-          // different names can collide (e.g. "J Smith" x2) — number the
-          // repeat rather than silently overwriting the first driver.
-          let suffix = 2;
-          const base = driver_id;
-          while (usedIds.has(driver_id)) {
-            driver_id = `${base}${suffix}`;
-            suffix += 1;
-          }
-          usedIds.add(driver_id);
-
-          const rawProfession = professionCol ? String(row[professionCol] ?? '').trim().toLowerCase() : 'driver';
-          const profession = VALID_PROFESSIONS.includes(rawProfession) ? rawProfession : 'driver';
-
-          const rawRateType = rateTypeCol ? String(row[rateTypeCol] ?? '').trim().toLowerCase() : '';
-          const rate_type: ParsedDriverRow['rate_type'] = rawRateType.startsWith('fixed') ? 'Fixed Shift Rate (Day Rate)' : 'Hourly';
-
-          const rawRate = baseRateCol ? String(row[baseRateCol] ?? '').replace(/[£,\s]/g, '') : '';
-          const base_rate = rawRate && !Number.isNaN(Number(rawRate)) ? Number(rawRate) : (rate_type === 'Fixed Shift Rate (Day Rate)' ? 150 : 16);
-
-          const agency_name = agencyCol ? String(row[agencyCol] ?? '').trim() || 'Direct' : 'Direct';
-
-          return {
-            rowIndex: i,
-            full_name,
-            phone: phoneCol ? String(row[phoneCol] ?? '').trim() : '',
-            driver_id,
-            profession,
-            rate_type,
-            base_rate,
-            agency_name,
-          };
-        })
-        .filter((r): r is ParsedDriverRow => r !== null);
-
-      if (parsed.length === 0) {
-        setError('No rows had a name Claude could read — check the file and try again.');
-        setIsProcessing(false);
-        return;
-      }
-
-      setRows(parsed);
+      const parsed = parseDriverRows(await readGrid(file), existing);
+      if (parsed.length === 0) setError('That file has no rows with a name or e-mail.');
+      else setRows(parsed);
     } catch (err: any) {
       setError(err?.message ?? 'Could not read this file.');
     } finally {
@@ -235,63 +283,86 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
     setRows(prev => prev ? prev.map(r => (r.rowIndex === rowIndex ? { ...r, ...patch } : r)) : prev);
   };
 
-  const readyRows = (rows ?? []).filter(r => !idIsTaken(r.driver_id, r.rowIndex) && r.driver_id.length > 0);
+  const rowProblem = (row: ParsedDriverRow): string | null => {
+    if (!row.email) return 'E-mail missing';
+    if (!EMAIL_RE.test(row.email)) return 'Not a valid e-mail';
+    if (row.existingId) {
+      if (!canSaveDetails) return 'Already in the database';
+      return hasDetails(row.details) ? null : 'Already in the database, nothing new';
+    }
+    if (!row.full_name) return 'Name missing';
+    if (!row.phone) return 'Phone missing';
+    return null;
+  };
+
+  const readyRows = (rows ?? []).filter(r => !idIsTaken(r) && r.driver_id.length > 0 && !rowProblem(r));
+  const newCount = readyRows.filter(r => !r.existingId).length;
+  const updateCount = readyRows.length - newCount;
   const blockedCount = (rows?.length ?? 0) - readyRows.length;
+  const mergedCount = (rows ?? []).reduce((sum, r) => sum + r.copies - 1, 0);
+  const withoutRate = readyRows.filter(r => !r.existingId && r.base_rate === null).length;
+  const rateOf = (row: ParsedDriverRow) =>
+    row.base_rate ?? (Number(defaultRate) > 0 ? Number(defaultRate) : 16);
+  // Two rows with one name and two e-mails are often one person with a typo.
+  const sameName = (row: ParsedDriverRow) =>
+    rows?.some(r => r.rowIndex !== row.rowIndex && r.full_name.toLowerCase() === row.full_name.toLowerCase()) ?? false;
+
+  const functionError = async (data: any, fnError: any): Promise<string> => {
+    let msg = data?.error ?? fnError?.message ?? 'Unknown error';
+    try {
+      const body = await fnError?.context?.json?.();
+      if (body?.error) msg = body.error;
+    } catch (_) {}
+    return msg;
+  };
 
   const confirmImport = async () => {
-    if (isMockMode || !supabase || !rows) return;
+    if (isMockMode || !supabase || !rows || !organizationId) return;
     setIsImporting(true);
     setError('');
     setImportProgress(0);
     const results: ImportOutcome[] = [];
 
     for (const row of readyRows) {
+      const who = { driver_id: row.driver_id, full_name: row.full_name, email: row.email };
       try {
-        const { data, error: fnError } = await supabase.functions.invoke('create-driver', {
-          body: { driver_id: row.driver_id, full_name: row.full_name, phone: row.phone || 'N/A' },
-        });
-
-        if (fnError || data?.error) {
-          let msg = data?.error ?? fnError?.message ?? 'Unknown error';
-          try {
-            const ctx = fnError as any;
-            if (ctx?.context?.json) {
-              const body = await ctx.context.json();
-              if (body?.error) msg = body.error;
+        if (row.existingId) {
+          await saveDriverDetails(supabase, organizationId, row.existingId, row.details);
+          results.push({ ...who, ok: true, updated: true });
+        } else {
+          const { data, error: fnError } = await supabase.functions.invoke('create-driver', {
+            body: { driver_id: row.driver_id, full_name: row.full_name, email: row.email, phone: row.phone },
+          });
+          if (fnError || data?.error) {
+            results.push({ ...who, ok: false, reason: await functionError(data, fnError) });
+          } else {
+            const id: string = data.driver.id;
+            const problems: string[] = [];
+            const isFixed = row.rate_type === 'Fixed Shift Rate (Day Rate)';
+            const rate = rateOf(row);
+            const { error: rateError } = await supabase.from('drivers').update({
+              profession: row.profession,
+              agency_name: row.agency_name,
+              rate_type: row.rate_type,
+              fixed_rate: isFixed ? rate : null,
+              mon_fri_rate: rate,
+              saturday_rate: rate,
+              sunday_rate: rate,
+              hourly_rate: rate,
+            }).eq('id', id);
+            if (rateError) problems.push(`pay not saved (${rateError.message})`);
+            if (canSaveDetails && hasDetails(row.details)) {
+              try {
+                await saveDriverDetails(supabase, organizationId, id, row.details);
+              } catch (e: any) {
+                problems.push(`details not saved (${e?.message ?? 'unknown error'}), import the file again to add them`);
+              }
             }
-          } catch (_) {}
-          results.push({ driver_id: row.driver_id, full_name: row.full_name, phone: row.phone, activation_code: null, ok: false, reason: msg });
-          setImportProgress(results.length);
-          continue;
+            results.push({ ...who, ok: true, reason: problems.length ? `Account created, but ${problems.join('; ')}` : undefined });
+          }
         }
-
-        const createdDriver = data.driver;
-        // The identity is created either way — a missing code here (rare:
-        // issue_driver_activation_code itself failed) doesn't roll back
-        // the driver, same as the single Add Employee form's handling;
-        // it just means this row needs "Reset PIN" afterward instead.
-        const activationCode: string | null = typeof data.activation_code === 'string' ? data.activation_code : null;
-        // Best-effort compensation setup — same second write the single Add
-        // Employee form does; identity is already saved regardless of this.
-        try {
-          const isFixed = row.rate_type === 'Fixed Shift Rate (Day Rate)';
-          await supabase.from('drivers').update({
-            profession: row.profession,
-            agency_name: row.agency_name,
-            rate_type: row.rate_type,
-            fixed_rate: isFixed ? row.base_rate : null,
-            mon_fri_rate: row.base_rate,
-            saturday_rate: row.base_rate,
-            sunday_rate: row.base_rate,
-            hourly_rate: row.base_rate,
-          }).eq('id', createdDriver.id);
-        } catch (_) {
-          // Non-fatal — identity already exists, rate can be fixed from Edit.
-        }
-
-        results.push({ driver_id: row.driver_id, full_name: row.full_name, phone: row.phone, activation_code: activationCode, ok: true, reason: activationCode ? undefined : 'Created, but no activation code was issued — use "Reset PIN" from the row menu.' });
       } catch (err: any) {
-        results.push({ driver_id: row.driver_id, full_name: row.full_name, phone: row.phone, activation_code: null, ok: false, reason: err?.message ?? 'Connection error' });
+        results.push({ ...who, ok: false, reason: err?.message ?? 'Connection error' });
       }
       setImportProgress(results.length);
     }
@@ -302,69 +373,16 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
   };
 
   const downloadSample = () => {
-    const blob = new Blob([SAMPLE_CSV], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'driver-import-template.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+    const sheet = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, TEMPLATE_HEADERS.map(h => SAMPLE_ROW[h] ?? '')]);
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'Drivers');
+    XLSX.writeFile(book, 'driver-import-template.xlsx');
   };
 
-  const downloadCredentials = () => {
-    if (!outcomes) return;
-    const successes = outcomes.filter(o => o.ok);
-    const csv = Papa.unparse(successes.map(o => ({
-      'Driver ID': o.driver_id,
-      'Full Name': o.full_name,
-      'Phone': o.phone,
-      'Activation Code': o.activation_code ?? '(use Reset PIN from the row menu)',
-    })));
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `driver-activation-codes-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-
-  // Opens a printable list in a new tab — for handing paper copies to
-  // drivers who don't have their own device handy yet, alongside the
-  // CSV download above. Same one-time-only codes; nothing is re-fetched.
-  const openPrintableCodes = () => {
-    if (!outcomes) return;
-    const successes = outcomes.filter(o => o.ok);
-    const win = window.open('', '_blank');
-    if (!win) return;
-    const rowsHtml = successes.map(o => `
-      <tr>
-        <td>${escapeHtml(o.full_name)}</td>
-        <td style="font-family: monospace;">${escapeHtml(o.driver_id)}</td>
-        <td style="font-family: monospace; font-weight: 700;">${escapeHtml(o.activation_code ?? 'Use Reset PIN')}</td>
-      </tr>`).join('');
-    win.document.write(`<!DOCTYPE html>
-      <html><head><title>Driver activation codes — ${new Date().toLocaleDateString('en-GB')}</title>
-      <style>
-        body { font-family: -apple-system, Arial, sans-serif; padding: 32px; color: #111; }
-        h1 { font-size: 18px; }
-        p { color: #555; font-size: 12px; }
-        table { width: 100%; border-collapse: collapse; margin-top: 16px; }
-        th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #ddd; font-size: 13px; }
-        th { text-transform: uppercase; font-size: 10px; letter-spacing: 0.05em; color: #888; }
-        @media print { body { padding: 0; } }
-      </style></head>
-      <body>
-        <h1>Driver activation codes</h1>
-        <p>Imported ${new Date().toLocaleString('en-GB')} — each code works once and expires in 48 hours. In the Tachyo app, a driver enters their Driver ID and this code, then picks their own 6-digit PIN.</p>
-        <table><thead><tr><th>Name</th><th>Driver ID</th><th>Activation Code</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-        <script>window.onload = () => window.print();</script>
-      </body></html>`);
-    win.document.close();
-  };
-
-  const successCount = outcomes?.filter(o => o.ok).length ?? 0;
-  const failCount = outcomes ? outcomes.length - successCount : 0;
+  const createdCount = outcomes?.filter(o => o.ok && !o.updated).length ?? 0;
+  const updatedCount = outcomes?.filter(o => o.ok && o.updated).length ?? 0;
+  const failCount = outcomes?.filter(o => !o.ok).length ?? 0;
+  const attention = outcomes?.filter(o => !o.ok || o.reason) ?? [];
 
   return (
     <>
@@ -394,52 +412,23 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
             <div className="text-center mb-16">
               <CircleCheck size={40} color="#10B981" style={{ marginBottom: '12px' }} />
               <p className="text-md font-bold text-primary m-0">
-                {successCount} driver{successCount === 1 ? '' : 's'} created{failCount > 0 ? `, ${failCount} failed` : ''}
+                {createdCount} driver{createdCount === 1 ? '' : 's'} created{updatedCount > 0 ? `, ${updatedCount} updated` : ''}{failCount > 0 ? `, ${failCount} failed` : ''}
               </p>
             </div>
 
-            {successCount > 0 && (
-              <div className="mb-16" style={{ padding: '14px 16px', borderRadius: '10px', background: 'rgba(204,0,0,0.06)', border: '1px solid rgba(204,0,0,0.2)' }}>
-                <p className="text-sm font-bold text-primary mb-8 flex items-center" style={{ gap: '6px' }}>
-                  <KeyRound size={14} color="#CC0000" /> Activation codes — this is the only time these can be shown
-                </p>
-                <p className="text-xs text-muted mb-12">
-                  Each driver enters their Driver ID and this code in the Tachyo app, then picks their own 6-digit PIN. Codes expire in 48 hours and can't be viewed again after this screen closes — download or print them now, or reset an individual driver's from the row menu later.
-                </p>
-                <div className="table-container mb-12" style={{ maxHeight: '260px', overflowY: 'auto' }}>
-                  <table className="data-table">
-                    <thead><tr><th>Name</th><th>Driver ID</th><th>Activation Code</th></tr></thead>
-                    <tbody>
-                      {outcomes.filter(o => o.ok).map(o => (
-                        <tr key={o.driver_id}>
-                          <td className="text-sm">{o.full_name}</td>
-                          <td className="font-mono text-xs">{o.driver_id}</td>
-                          <td className="font-mono font-bold" style={{ color: o.activation_code ? '#CC0000' : '#E65100', letterSpacing: '0.08em' }}>
-                            {o.activation_code ?? 'Use Reset PIN'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="flex items-center" style={{ gap: '10px', flexWrap: 'wrap' }}>
-                  <button type="button" onClick={downloadCredentials} className="btn btn-brand flex items-center" style={{ gap: '6px' }}>
-                    <Download size={14} /> Download {successCount} Code{successCount === 1 ? '' : 's'} (.csv)
-                  </button>
-                  <button type="button" onClick={openPrintableCodes} className="btn btn-secondary flex items-center" style={{ gap: '6px' }}>
-                    <FileSpreadsheet size={14} /> Open Printable List (new tab)
-                  </button>
-                </div>
-              </div>
+            {createdCount > 0 && (
+              <p className="text-sm text-muted text-center mb-16">
+                They can sign in to the app straight away: they enter their e-mail and get a code. No PINs or activation codes.
+              </p>
             )}
 
-            {failCount > 0 && (
+            {attention.length > 0 && (
               <div className="table-container mb-16">
                 <table className="data-table">
                   <thead><tr><th>Driver ID</th><th>Name</th><th>Reason</th></tr></thead>
                   <tbody>
-                    {outcomes.filter(o => !o.ok).map(o => (
-                      <tr key={o.driver_id}>
+                    {attention.map(o => (
+                      <tr key={o.email}>
                         <td className="font-mono">{o.driver_id}</td>
                         <td>{o.full_name}</td>
                         <td className="text-xs" style={{ color: '#E65100' }}>{o.reason}</td>
@@ -456,12 +445,19 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
           </div>
         ) : !rows ? (
           <>
-            <div className="flex items-center justify-between mb-8">
-              <p className="text-xs text-muted m-0">Reads any spreadsheet with a name column — phone, role, driver ID and pay rate are all optional and auto-filled if missing. Each driver gets a one-time activation code after import; they pick their own PIN in the app.</p>
+            <div className="flex items-center justify-between mb-8" style={{ gap: '12px' }}>
+              <p className="text-xs text-muted m-0">Drop in the driver registration form as it is (.xlsx or .csv downloaded from Google Sheets). Every driver needs their own e-mail: that's where the app sends the sign-in code.</p>
               <button type="button" onClick={downloadSample} className="text-xs font-bold" style={{ background: 'none', border: 'none', color: 'var(--brand-red)', cursor: 'pointer', padding: 0, whiteSpace: 'nowrap' }}>
-                Download sample CSV
+                Download template
               </button>
             </div>
+
+            <div className="mb-8" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {TEMPLATE_HEADERS.map((name, i) => (
+                <span key={name} className="text-xs" style={{ border: '1px solid var(--border-color)', borderRadius: '6px', padding: '3px 8px', color: 'var(--charcoal-mid)' }}>{i + 1}. {name}</span>
+              ))}
+            </div>
+            <p className="text-xs text-muted mb-12">The last five are optional extras for pay and role. Name, e-mail and phone are required.{canSaveDetails ? '' : ' Documents, licence and bank columns are saved only when a Payroll Admin imports.'}</p>
 
             <div
               onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
@@ -475,7 +471,7 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
             >
               <UploadCloud size={32} color={isDragOver ? '#CC0000' : '#94A3B8'} style={{ marginBottom: '10px' }} />
               <p className="text-sm font-bold text-primary m-0">Drag &amp; drop your driver list here</p>
-              <p className="text-xs text-muted mb-16">.csv or .xlsx — export it from wherever your driver database lives today</p>
+              <p className="text-xs text-muted mb-16">.xlsx or .csv</p>
               <label className="btn btn-secondary" style={{ cursor: 'pointer', display: 'inline-flex' }}>
                 {isProcessing ? 'Reading…' : 'Choose File'}
                 <input
@@ -494,15 +490,28 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
             <div className="mb-16" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <span className="flex items-center text-xs font-bold" style={{ gap: '6px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(46,125,50,0.08)', color: '#2E7D32' }}>
                 <CircleCheck size={14} />
-                {readyRows.length} ready to import
+                {newCount} new driver{newCount === 1 ? '' : 's'}{updateCount > 0 ? `, ${updateCount} to update` : ''}
               </span>
+              {mergedCount > 0 && (
+                <span className="text-xs font-bold" style={{ padding: '8px 12px', borderRadius: '8px', background: 'var(--card-bg-hover)', color: 'var(--charcoal-mid)' }}>
+                  {mergedCount} repeated answer{mergedCount === 1 ? '' : 's'} merged (newest kept)
+                </span>
+              )}
               {blockedCount > 0 && (
                 <span className="flex items-center text-xs font-bold" style={{ gap: '6px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(230,81,0,0.08)', color: '#E65100' }}>
                   <AlertTriangle size={14} />
-                  {blockedCount} need{blockedCount === 1 ? 's' : ''} a different Driver ID before import
+                  {blockedCount} row{blockedCount === 1 ? '' : 's'} will be skipped — see the notes below
                 </span>
               )}
             </div>
+
+            {withoutRate > 0 && (
+              <label className="flex items-center text-xs mb-12" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                <span>{withoutRate} new driver{withoutRate === 1 ? ' has' : 's have'} no pay rate in the file. Use £</span>
+                <input type="number" step="0.50" min="0" className="input-field" style={{ width: '90px', padding: '4px 8px' }} value={defaultRate} onChange={e => setDefaultRate(e.target.value)} />
+                <span>for them (change each one later in Edit).</span>
+              </label>
+            )}
 
             <div className="table-container mb-16">
               <table className="data-table">
@@ -510,22 +519,30 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
                   <tr>
                     <th>Name</th>
                     <th>Driver ID</th>
+                    <th>Email</th>
                     <th>Phone</th>
                     <th>Role</th>
                     <th>Rate</th>
+                    {canSaveDetails && <th>Details</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map(row => {
-                    const taken = idIsTaken(row.driver_id, row.rowIndex);
+                    const taken = idIsTaken(row);
+                    const filled = DETAIL_FIELDS.filter(f => row.details[f.key]).length;
                     return (
                       <tr key={row.rowIndex}>
-                        <td className="text-sm">{row.full_name}</td>
+                        <td className="text-sm">
+                          {row.full_name}
+                          {row.existingId && <span className="text-xs text-muted" style={{ display: 'block' }}>Already in the database: details update only</span>}
+                          {sameName(row) && <span className="text-xs" style={{ display: 'block', color: '#E65100' }}>Same name on another row, please check</span>}
+                        </td>
                         <td>
                           <input
                             className="input-field font-mono"
                             style={{ width: '140px', fontSize: '12px', padding: '4px 8px', borderColor: taken ? '#E65100' : undefined }}
                             value={row.driver_id}
+                            disabled={Boolean(row.existingId)}
                             onChange={(e) => updateRow(row.rowIndex, { driver_id: slugifyDriverId(e.target.value) })}
                           />
                           {taken && (
@@ -534,11 +551,25 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
                             </span>
                           )}
                         </td>
+                        <td className="text-xs">
+                          {row.email || '—'}
+                          {rowProblem(row) && (
+                            <span className="flex items-center text-xs font-bold mt-4" style={{ gap: '4px', color: '#E65100' }}>
+                              <AlertTriangle size={12} /> {rowProblem(row)}
+                            </span>
+                          )}
+                        </td>
                         <td className="font-mono text-xs">{row.phone || '—'}</td>
                         <td className="text-xs">{PROFESSION_DISPLAY(row.profession)}</td>
                         <td className="font-mono text-xs">
-                          {row.rate_type === 'Fixed Shift Rate (Day Rate)' ? `£${row.base_rate.toFixed(2)}/shift` : `£${row.base_rate.toFixed(2)}/hr`}
+                          {row.existingId ? 'unchanged' : `£${rateOf(row).toFixed(2)}${row.rate_type === 'Fixed Shift Rate (Day Rate)' ? '/shift' : '/hr'}`}
                         </td>
+                        {canSaveDetails && (
+                          <td className="text-xs">
+                            {filled} field{filled === 1 ? '' : 's'}
+                            {row.details.import_notes && <span style={{ display: 'block', color: '#E65100', maxWidth: '220px' }}>{row.details.import_notes.split('; ').map(n => n.split(':')[0]).join(', ')}: check</span>}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -547,7 +578,7 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
             </div>
 
             {isImporting && (
-              <p className="text-xs text-muted mb-8">Creating driver {importProgress} of {readyRows.length}…</p>
+              <p className="text-xs text-muted mb-8">Saving driver {importProgress} of {readyRows.length}…</p>
             )}
 
             <div className="flex items-center justify-between">
@@ -561,7 +592,7 @@ export default function DriverBulkImportModal({ existingDriverIds, onClose, onIm
                 className="btn btn-brand flex items-center"
                 style={{ gap: '6px' }}
               >
-                {isImporting ? 'Creating drivers…' : `Confirm Import (${readyRows.length})`}
+                {isImporting ? 'Importing…' : `Confirm Import (${readyRows.length})`}
               </button>
             </div>
           </>

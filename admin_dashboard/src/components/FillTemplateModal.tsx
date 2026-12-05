@@ -8,6 +8,9 @@ import {
   type PayrollShift, type DayRates, type PayrollPeriod, type SheetLayout,
 } from '../lib/payroll-data';
 import {
+  dateRuns, groupByDriver, loadApprovedHolidays, offBefore, restAfter, restRange, restingDrivers, summariseDays, type Holiday,
+} from '../lib/days-off';
+import {
   loadTemplate, analyseSheet, planWorkbook, fillWorkbook, bufferToBase64, base64ToBuffer, cellText, isFormulaCell,
   type LoadedTemplate, type TemplateConfig, type SheetAnalysis,
 } from '../lib/payroll-template';
@@ -104,8 +107,45 @@ export default function FillTemplateModal({
       return t >= from && t <= to && (agency === 'all' || (s.agency || 'Direct') === agency);
     });
   }, [shifts, dateStart, dateEnd, agency, hasPeriod]);
-  const employees = useMemo(() => buildPayrollEmployees(periodShifts, rates), [periodShifts, rates]);
-  const shiftRows = useMemo(() => buildShiftRows(periodShifts), [periodShifts]);
+  // Approved holidays, so that a holiday is not reported as a day off.
+  const [holidays, setHolidays] = useState<Holiday[] | null>(null);
+  useEffect(() => {
+    if (isMockMode || !supabase || !organizationId) { setHolidays([]); return; }
+    loadApprovedHolidays(supabase, organizationId)
+      .then(setHolidays)
+      .catch(e => setError(`Couldn't load the holidays: ${e?.message ?? 'unknown error'}`));
+  }, [organizationId]);
+
+  const employees = useMemo(() => {
+    const list = buildPayrollEmployees(periodShifts, rates);
+    if (!hasPeriod) return list;
+    // Someone who was off for the whole period is listed too, with no hours.
+    const resting = restingDrivers(shifts, dateStart, dateEnd).filter(s => agency === 'all' || (s.agency || 'Direct') === agency);
+    for (const s of resting) {
+      const [empty] = buildPayrollEmployees([{ ...s, total_hours: 0, total_pay: 0, night_out: 0, extras: 0, deductions: 0, rate_breakdown: null, end_time: null, status: 'completed' }], rates);
+      list.push({ ...empty, shifts: 0, openShifts: 0 });
+    }
+    const history = groupByDriver(shifts);
+    const leave = groupByDriver(holidays ?? []);
+    return list
+      .map(e => {
+        const d = summariseDays(history.get(e.driverId) ?? [], leave.get(e.driverId) ?? [], dateStart, dateEnd);
+        const mine = history.get(e.driverId) ?? [];
+        const nightRests = periodShifts.filter(s => s.driver_id === e.driverId)
+          .sort((a, b) => a.start_time.localeCompare(b.start_time))
+          .map(s => restAfter(s, mine)).filter(r => r !== undefined).map(restRange).join('; ');
+        return { ...e, nightRests, days: { worked: d.worked.length, off: d.off.length, holiday: d.holiday.length, offDates: dateRuns(d.off), holidayDates: dateRuns(d.holiday), workedDates: dateRuns(d.worked) } };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [periodShifts, shifts, rates, holidays, dateStart, dateEnd, agency, hasPeriod]);
+  const shiftRows = useMemo(() => {
+    const history = groupByDriver(shifts);
+    const leave = groupByDriver(holidays ?? []);
+    const withDays = periodShifts.map(s => ({ s, off: dateRuns(offBefore(s, history.get(s.driver_id) ?? [], leave.get(s.driver_id) ?? [])) }));
+    const byStart = new Map(withDays.map(x => [`${x.s.driver_id}|${x.s.start_time}`, x.off]));
+    const rests = new Map(periodShifts.map(s => [`${s.driver_id}|${s.start_time}`, restAfter(s, history.get(s.driver_id) ?? [])]));
+    return buildShiftRows(periodShifts).map(r => ({ ...r, offBefore: byStart.get(`${r.driverId}|${r.start}`) ?? '', rest: rests.get(`${r.driverId}|${r.start}`) }));
+  }, [periodShifts, shifts, holidays]);
   const period: PayrollPeriod = useMemo(() => {
     const s = hasPeriod ? ukDate(fromYmd(dateStart).toISOString()) : '';
     const e = hasPeriod ? ukDate(fromYmd(dateEnd).toISOString()) : '';
@@ -132,7 +172,7 @@ export default function FillTemplateModal({
       }
     }
     for (const e of employees) {
-      if (e.rateType === 'Hourly' && e.rates.mf === 0) out.push({ key: `rate-${e.driverId}`, driverId: e.driverId, driver: e.name, text: 'No hourly rate is set, so their pay is £0.', blocks: true });
+      if (e.shifts > 0 && e.rateType === 'Hourly' && e.rates.mf === 0) out.push({ key: `rate-${e.driverId}`, driverId: e.driverId, driver: e.name, text: 'No hourly rate is set, so their pay is £0.', blocks: true });
     }
     return out;
   }, [periodShifts, employees, longShiftHours]);

@@ -1,8 +1,8 @@
-import { ArrowRight, Clock, ShieldCheck, Smartphone } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Container } from "@/components/Container";
 import { SectionHeader } from "@/components/SectionHeader";
 import { Button } from "@/components/Button";
-import { HeroGlow } from "@/components/HeroGlow";
+import { HeroBackdrop } from "@/components/HeroBackdrop";
 import { HeroSection } from "@/components/HeroSection";
 import { Reveal } from "@/components/Reveal";
 import { CarrierLogos } from "@/components/CarrierLogos";
@@ -11,20 +11,23 @@ import { DriverJourneyDemo } from "@/components/DriverJourneyDemo";
 import { PlatformOverview } from "@/components/PlatformOverview";
 import { TestimonialsMarquee } from "@/components/TestimonialsMarquee";
 import { REQUEST_ACCESS_PATH } from "@/lib/config";
-import { TRIAL_CTA, TRIAL_DAYS } from "@/lib/pricing";
+import { TRIAL_CTA } from "@/lib/pricing";
 
 export default function HomePage() {
   return (
     <>
       {/* ── Hero ─────────────────────────────────────────────── */}
-      <div className="relative isolate overflow-hidden border-b border-border bg-white">
-        <HeroGlow />
+      {/* The photo runs up under the floating header: the header is in the page flow and 56px tall
+          (60px from the sm breakpoint), so the hero is pulled up by that much and padded back down.
+          Keep these numbers in step with the header's padding and height in components/Header.tsx. */}
+      <div className="relative isolate -mt-14 overflow-hidden border-b border-border bg-charcoal pt-14 sm:-mt-[60px] sm:pt-[60px]">
+        <HeroBackdrop />
         <HeroSection
+          tone="dark"
           id="platform"
           title="Your trucks are moving."
           animatedTexts={["Is your margin?", "Is fuel adding up?", "Are checks rushed?", "Is proof on file?"]}
           subtitle="Idle stops, rushed checks and missing proof of delivery all cost real money — and most fleets only find out at month-end. Tachyo catches every one the moment it happens, through the phone your drivers already carry."
-          infoBadgeText="Real Numbers From a Real Fleet"
           primaryCta={{
             href: REQUEST_ACCESS_PATH,
             label: (
@@ -34,11 +37,6 @@ export default function HomePage() {
             ),
           }}
           secondaryCta={{ href: "/features", label: "Explore the Platform" }}
-          trustPoints={[
-            { icon: <Clock size={16} strokeWidth={2.25} />, label: `${TRIAL_DAYS} day free trial` },
-            { icon: <ShieldCheck size={16} strokeWidth={2.25} />, label: "No contract" },
-            { icon: <Smartphone size={16} strokeWidth={2.25} />, label: "No hardware to fit" },
-          ]}
         />
       </div>
 

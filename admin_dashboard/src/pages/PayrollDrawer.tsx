@@ -88,7 +88,7 @@ export default function PayrollDrawer({
   const [deductionAmount, setDeductionAmount] = useState(defaultDeduction);
   const [deductionReason, setDeductionReason] = useState(defaultDeductionReason);
   const [notes, setNotes] = useState(defaultNotes);
-  const [microOverride, setMicroOverride] = useState(defaultMicroOverride);
+  const [microOverride] = useState(defaultMicroOverride);
 
   const [overrideOn, setOverrideOn] = useState(false);
   const [overrideType, setOverrideType] = useState<'hourly' | 'fixed_shift'>(shift?.applied_rate_type ?? 'hourly');
@@ -168,12 +168,6 @@ export default function PayrollDrawer({
                 {formatTime24(shift.start_time)} – {shift.end_time ? formatTime24(shift.end_time) : 'Ongoing'}
                 {shift.total_hours != null && <span> &bull; {formatHM(shift.total_hours)}</span>}
               </p>
-              {isMicroShift && (
-                <div className="mt-8 flex align-center" style={{ gap: '6px', padding: '8px 10px', borderRadius: '8px', background: 'var(--card-bg-hover)' }}>
-                  <span className="badge badge-accent" style={{ fontSize: '10px' }}>Ignored Test Shift</span>
-                  <span className="text-xs text-muted">Under 15 minutes — gross pay is £0.00 unless overridden below.</span>
-                </div>
-              )}
             </div>
           )}
 
@@ -273,12 +267,6 @@ export default function PayrollDrawer({
               />
             </div>
 
-            {isMicroShift && mode === 'single' && (
-              <label className="flex align-center" style={{ gap: '6px', cursor: 'pointer' }}>
-                <input type="checkbox" checked={microOverride} onChange={(e) => setMicroOverride(e.target.checked)} />
-                <span className="text-xs font-bold text-secondary">Pay this shift anyway (genuine work, not a test)</span>
-              </label>
-            )}
           </div>
 
           {/* ── Manager Notes ── */}
@@ -305,9 +293,6 @@ export default function PayrollDrawer({
                 <span className="text-sm font-bold text-primary">Final Gross Pay</span>
                 <span className="font-mono font-black tabular-nums text-primary" style={{ fontSize: '16px' }}>£{preview.finalGross.toFixed(2)}</span>
               </div>
-              {preview.treatAsZero && (
-                <p className="text-xs m-0 mt-8" style={{ color: '#E65100' }}>Zeroed by the Ignored Test Shift rule — tick the override above to pay it.</p>
-              )}
             </div>
           )}
         </div>

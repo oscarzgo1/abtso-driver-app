@@ -37,12 +37,36 @@ export interface HeroSectionProps extends Omit<React.HTMLAttributes<HTMLElement>
   title: React.ReactNode;
   animatedTexts: string[];
   subtitle: string;
-  infoBadgeText: string;
+  /** Optional eyebrow pill above the heading. Leave it out and no pill is drawn. */
+  infoBadgeText?: string;
   primaryCta: { label: React.ReactNode; href: string };
   secondaryCta?: { label: React.ReactNode; href: string };
   /** Short plain facts shown where the original has avatars + social proof. */
   trustPoints?: TrustPoint[];
+  /** "dark" is for a photo or dark backdrop behind the hero: white copy, a lighter red for the typed
+   * line (brand red is only about 3:1 on dark), a dark pill behind the badge and typed line, and no dotted
+   * pattern. The default "light" is the original look on a white page. */
+  tone?: "light" | "dark";
 }
+
+const TONES = {
+  light: {
+    badge: "border-brand-red/20 bg-brand-red-light text-brand-red",
+    title: "text-charcoal",
+    selection: "border-brand-red/70 bg-brand-red/[0.04]",
+    typed: "text-brand-red",
+    subtitle: "text-charcoal-mid",
+    trust: "bg-white/80",
+  },
+  dark: {
+    badge: "border-white/25 bg-black/45 text-white backdrop-blur-sm",
+    title: "text-white",
+    selection: "border-[#ff6b6b]/70 bg-black/55 backdrop-blur-sm",
+    typed: "text-[#ff6b6b]",
+    subtitle: "text-white/85",
+    trust: "bg-white/90",
+  },
+} as const;
 
 function subscribeReducedMotion(onChange: () => void) {
   const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -59,9 +83,10 @@ const HANDLES = ["-left-[5px] -top-[5px]", "-right-[5px] -top-[5px]", "-bottom-[
 
 const HeroSection = React.forwardRef<HTMLElement, HeroSectionProps>(
   (
-    { className, title, animatedTexts, subtitle, infoBadgeText, primaryCta, secondaryCta, trustPoints, ...props },
+    { className, title, animatedTexts, subtitle, infoBadgeText, primaryCta, secondaryCta, trustPoints, tone = "light", ...props },
     ref,
   ) => {
+    const t = TONES[tone];
     const [textIndex, setTextIndex] = React.useState(0);
     const [displayText, setDisplayText] = React.useState("");
     const [isDeleting, setIsDeleting] = React.useState(false);
@@ -101,39 +126,44 @@ const HeroSection = React.forwardRef<HTMLElement, HeroSectionProps>(
         ref={ref}
         {...props}
       >
-        {/* Dotted backdrop, fading out toward the edges: the same dot pattern as the closing call to action. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 [background-image:radial-gradient(circle_at_1px_1px,rgba(51,51,51,0.14)_1px,transparent_0)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_75%_70%_at_50%_35%,black,transparent)] [-webkit-mask-image:radial-gradient(ellipse_75%_70%_at_50%_35%,black,transparent)]"
-        />
+        {/* Dotted backdrop, fading out toward the edges: the same dot pattern as the closing call to action.
+            Only on the light tone; over a photo it would just be noise. */}
+        {tone === "light" && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 -z-10 [background-image:radial-gradient(circle_at_1px_1px,rgba(51,51,51,0.14)_1px,transparent_0)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_75%_70%_at_50%_35%,black,transparent)] [-webkit-mask-image:radial-gradient(ellipse_75%_70%_at_50%_35%,black,transparent)]"
+          />
+        )}
 
         <div className="flex max-w-4xl flex-col items-center">
           {/* Eyebrow: the same pill used above every section heading on the site, with a live dot. */}
-          <Reveal>
-            <span className="inline-flex items-center gap-2 rounded-full border border-brand-red/20 bg-brand-red-light px-4 py-1.5 text-xs font-bold uppercase tracking-wide text-brand-red">
-              <span aria-hidden className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-red opacity-60 motion-reduce:animate-none" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-brand-red" />
+          {infoBadgeText && (
+            <Reveal>
+              <span className={cn("inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-bold uppercase tracking-wide", t.badge)}>
+                <span aria-hidden className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-red opacity-60 motion-reduce:animate-none" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-brand-red" />
+                </span>
+                {infoBadgeText}
               </span>
-              {infoBadgeText}
-            </span>
-          </Reveal>
+            </Reveal>
+          )}
 
           {/* Main heading */}
-          <Reveal delay={0.08} className="mt-7">
-            <h1 className="text-4xl font-black leading-[1.08] tracking-tight text-charcoal sm:text-5xl md:text-6xl lg:text-7xl">
+          <Reveal delay={infoBadgeText ? 0.08 : 0} className={infoBadgeText ? "mt-7" : undefined}>
+            <h1 className={cn("text-4xl font-black leading-[1.08] tracking-tight sm:text-5xl md:text-6xl lg:text-7xl", t.title)}>
               {title}
               <span className="relative mx-auto mt-4 block w-fit px-3">
                 {/* Selection box: dashed outline, soft tint, corner handles. */}
                 <span aria-hidden className="absolute inset-0 -z-10 -mx-1 -my-1">
-                  <span className="absolute inset-0 rounded-xl border-[1.5px] border-dashed border-brand-red/70 bg-brand-red/[0.04]" />
+                  <span className={cn("absolute inset-0 rounded-xl border-[1.5px] border-dashed", t.selection)} />
                   {HANDLES.map((pos) => (
                     <span key={pos} className={`absolute h-[9px] w-[9px] rounded-[2px] border border-brand-red bg-white ${pos}`} />
                   ))}
                 </span>
                 {/* The plain first phrase is what assistive tech and crawlers read. */}
                 <span className="sr-only">{animatedTexts[0]}</span>
-                <span aria-hidden className="inline-block min-h-[1.2em] whitespace-nowrap text-brand-red">
+                <span aria-hidden className={cn("inline-block min-h-[1.2em] whitespace-nowrap", t.typed)}>
                   {shown}
                   <span className="animate-pulse font-light motion-reduce:animate-none">|</span>
                 </span>
@@ -143,7 +173,7 @@ const HeroSection = React.forwardRef<HTMLElement, HeroSectionProps>(
 
           {/* Subtitle */}
           <Reveal delay={0.16}>
-            <p className="mx-auto mt-8 max-w-2xl text-lg leading-8 text-charcoal-mid sm:text-xl sm:leading-9">
+            <p className={cn("mx-auto mt-8 max-w-2xl text-lg leading-8 sm:text-xl sm:leading-9", t.subtitle)}>
               {subtitle}
             </p>
           </Reveal>
@@ -165,7 +195,7 @@ const HeroSection = React.forwardRef<HTMLElement, HeroSectionProps>(
           {/* Trust strip (the original's social proof slot) */}
           {trustPoints && trustPoints.length > 0 && (
             <Reveal delay={0.32} className="mt-12 w-full">
-              <ul className="mx-auto grid w-full max-w-2xl divide-y divide-border overflow-hidden rounded-2xl border border-border bg-white/80 shadow-sm shadow-charcoal/5 backdrop-blur sm:grid-flow-col sm:auto-cols-fr sm:divide-x sm:divide-y-0">
+              <ul className={cn("mx-auto grid w-full max-w-2xl divide-y divide-border overflow-hidden rounded-2xl border border-border shadow-sm shadow-charcoal/5 backdrop-blur sm:grid-flow-col sm:auto-cols-fr sm:divide-x sm:divide-y-0", t.trust)}>
                 {trustPoints.map(({ icon, label }) => (
                   <li key={label} className="flex items-center justify-center gap-3 px-5 py-4 text-sm font-semibold text-charcoal">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-red-light text-brand-red">

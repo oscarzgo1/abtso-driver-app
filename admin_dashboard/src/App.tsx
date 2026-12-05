@@ -10,12 +10,12 @@ import '@maplibre/maplibre-gl-leaflet';
 import { FlowButton } from './components/ui/flow-button';
 import { ImageLightbox } from './components/ui/image-lightbox';
 import { Sidebar, SidebarBody, SidebarLink } from './components/ui/sidebar';
-import { Users, FileSpreadsheet, Clock, ShieldAlert, LogOut, Download, Check, Volume2, VolumeX, RefreshCw, Mail, Lock, Shield, Bell, MapPinned, Radio, Route, LayoutGrid, Container, Banknote, FileText, User, X, ChevronDown, ListChecks, BarChart3, AlertOctagon, Moon, Building2, Calendar, AlertTriangle, CreditCard, LocateFixed, Gauge, SatelliteDish, Truck, IdCard, Settings, KeyRound, Palette, Warehouse, Wrench, Phone, Sparkles, CircleCheck, CircleX, ShieldCheck, UploadCloud, ChevronRight, Fuel, Scale, ExternalLink, BellOff, MapPin, CheckCircle2, Trash2, UserPlus, UserX, Pencil, MoreVertical, Receipt, ParkingCircle, CalendarDays, Inbox, Settings2 } from 'lucide-react';
+import { AlertRow, type AlertRowProps } from './components/ui/alert-row';
+import { Users, FileSpreadsheet, Clock, ShieldAlert, LogOut, Download, Check, Volume2, VolumeX, RefreshCw, Mail, Lock, Shield, Bell, MapPinned, Radio, Route, LayoutGrid, Container, Banknote, FileText, User, X, ChevronDown, ListChecks, BarChart3, AlertOctagon, Moon, Building2, Calendar, AlertTriangle, CreditCard, LocateFixed, Gauge, SatelliteDish, Truck, IdCard, Settings, KeyRound, Palette, Warehouse, Wrench, Phone, CircleCheck, CircleX, ShieldCheck, UploadCloud, ChevronRight, Fuel, Scale, ExternalLink, BellOff, MapPin, CheckCircle2, Trash2, UserPlus, UserX, Pencil, MoreVertical, Receipt, ParkingCircle, CalendarDays, Inbox, Settings2, ClipboardList } from 'lucide-react';
 import Papa from 'papaparse';
 import { BrandLogo } from './components/ui/brand-logo';
 import type { BadgeDeltaDirection, BadgeDeltaTone } from './components/ui/badge-delta';
 import TableFilter, { type TableFilterGroup } from './components/ui/table-filter';
-import { MetricLineChart, type MetricTile } from './components/ui/metric-line-chart';
 import { EarningsDateRangePicker } from './components/ui/earnings-date-range-picker';
 import { NotificationIcon, EyeToggleIcon, VolumeIcon, SaveIcon, DownloadIcon } from './components/ui/animated-state-icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -34,7 +34,8 @@ import WalkAroundHistory from './pages/WalkAroundHistory';
 import EmployeeHolidays from './pages/EmployeeHolidays';
 import FillTemplateModal from './components/FillTemplateModal';
 import ExportPreviewModal, { type PreviewColumn, type PreviewRow } from './components/ExportPreviewModal';
-import { type PayrollShift, type DayRates } from './lib/payroll-data';
+import { londonDay, type PayrollShift, type DayRates } from './lib/payroll-data';
+import { buildTimesheet, TIMESHEET_COLUMNS, type WeekStart } from './lib/timesheet';
 import PlatformAccounts from './pages/PlatformAccounts';
 import SecuritySettings from './components/SecuritySettings';
 import PlanSettings from './components/PlanSettings';
@@ -45,13 +46,14 @@ import DeliveryHistory from './components/DeliveryHistory';
 import LiveTelemetryPanel from './components/LiveTelemetryPanel';
 import PayRulesSettings from './components/PayRulesSettings';
 import JourneyHistory from './pages/JourneyHistory';
-import { buildJourney, LABEL_META, type Ping } from './lib/journey';
+import { buildJourney, DEFAULT_JOURNEY_OPTIONS, LABEL_META, type Ping } from './lib/journey';
 import { drawJourney } from './lib/journey-map';
 import LockedFeature from './components/LockedFeature';
 import { TAB_FEATURE, FEATURE_LABEL, type Entitlements, type FeatureKey } from './lib/entitlements';
 import TrueProfitSection, { TrueProfitForecast, TrueProfitTargets } from './components/analytics/TrueProfitSection';
 import { ActionMenu, AnalyticsPageHeader, AnalyticsSection, SegmentedToggle } from './components/analytics/AnalyticsLayout';
 import DriverProfitability, { type DriverShiftRow } from './components/analytics/DriverProfitability';
+import OverviewChart, { type OverviewKpi } from './components/analytics/OverviewChart';
 import CostLedgerModal from './components/analytics/CostLedgerModal';
 import AnalyticsBreakdowns from './components/analytics/AnalyticsBreakdowns';
 import { computeTrueCost, computeTrueCostSeries, shiftRevenueFromLoads, DEFAULT_ANALYTICS_SETTINGS, VAT_RATE, type AnalyticsSettings, type OrgCost, type TrueCostResult, type VatMode } from './lib/true-cost';
@@ -59,186 +61,34 @@ import DispatchDashboard from './pages/DispatchDashboard';
 import { computeShiftCompliance, walkaroundIssues, formatCheckDuration, type ComplianceCheck } from './lib/walkaround-compliance';
 import CarrierSettlementImportModal from './pages/CarrierSettlementImportModal';
 import DriverBulkImportModal from './pages/DriverBulkImportModal';
+import DriverDetailsFields from './components/DriverDetailsFields';
+import DriverDatabaseTable from './components/DriverDatabaseTable';
+import {
+  DETAIL_FIELDS, FORM_HEADERS, detailsProblem, hasDetails, loadAllDriverDetails, loadDriverDetails,
+  saveDriverDetails, showValue, type DriverDetails,
+} from './lib/driver-details';
+import {
+  dateRuns, groupByDriver, loadApprovedHolidays, offBefore, restAfter, restRange, restingDrivers, summariseDays, type Holiday,
+} from './lib/days-off';
 import PayrollDrawer, { type PayrollShiftContext, type PayrollDrawerSaveValues } from './pages/PayrollDrawer';
 
 // "Remember Me" stores only the administrator's email address for prefill —
 // never the password. Session persistence itself is handled by Supabase.
 const REMEMBERED_EMAIL_KEY = 'admin_remembered_email';
 
-// [Company Name] legal documents — same text as the driver app's Legal &
-// Compliance screen (driver_app/lib/features/legal/presentation/
-// legal_compliance_screen.dart). Kept in sync manually since the two apps
-// don't share a content source; update both when the policy changes.
-interface LegalSection {
-  heading: string;
-  body: string;
-}
-
-// DRAFT — not yet reviewed by a solicitor. See legal/*.md at the repo
-// root for the canonical versions of these documents and the caveats
-// that apply to all of them (placeholders, jurisdiction, etc.) — this is
-// the same content, reformatted for this in-app modal. Tachyo is a SaaS
-// platform: Customer companies are the controller of their own drivers'
-// data, Tachyo is the processor. Keep this file and the driver app's
-// legal_compliance_screen.dart content in sync when either changes.
-const LEGAL_DOCUMENTS: Record<'privacy' | 'terms' | 'dpa' | 'telematics', { title: string; sections: LegalSection[] }> = {
-  privacy: {
-    title: 'TACHYO LTD — STATUTORY PRIVACY NOTICE & DATA PROTECTION DECLARATION',
-    sections: [
-      {
-        heading: 'Document Reference: TCH-UK-PRIV-2026-V1',
-        body: 'Statutory Framework: UK General Data Protection Regulation (UK GDPR), Data Protection Act 2018 (DPA 2018), Privacy and Electronic Communications Regulations (PECR).',
-      },
-      {
-        heading: '1. Statutory Identification & Regulatory Status',
-        body: '1.1 Data Controller & Operator Identity: This Privacy Policy governs the processing of personal data by Tachyo LTD, a private limited company incorporated under the laws of England and Wales, registered under Company Number 12356231, with its registered office situated at 20 South Street, Doncaster, England, DN4 5FH ("Tachyo", "we", "us", or "our").\n\n1.2 Supervisory Authority Registration: Tachyo LTD maintains formal notification and registration with the Information Commissioner’s Office (ICO) in the United Kingdom as a fee-paying controller and processor under the Data Protection (Charges and Information) Regulations 2018.\n\n1.3 Data Protection Officer & Point of Contact: Inquiries regarding statutory data rights, exercise of Articles 15–22 UK GDPR privileges, or regulatory requests must be directed to:\n• Direct Email: privacy@tachyo.co.uk\n• Postal Address: Data Protection Officer, Tachyo LTD, 20 South Street, Doncaster, DN4 5FH.',
-      },
-      {
-        heading: '2. Dual-Capacity Operating Framework (Controller vs. Processor)',
-        body: 'The legal status of Tachyo LTD fundamentally bifurcates depending on the specific category of personal data and the commercial context of collection:\n\n2.1 Tachyo as an Independent Data Controller (Account & Billing Data): Tachyo LTD acts as an independent Data Controller pursuant to Article 4(7) of the UK GDPR with respect to:\n(a) Direct customer registration, administrative credentials, corporate contact identities, and Transport Manager authorization records;\n(b) Commercial payment processing tokens, invoicing records, VAT registrations, and transaction audit trails;\n(c) Direct customer support transcripts, platform usage diagnostics, telemetry crash reports, and system telemetry logs;\n(d) Marketing communications governed strictly by PECR and opted-in commercial correspondence.\n\n2.2 Tachyo as a Data Processor (Customer Fleet & Telematics Operations): Tachyo LTD acts strictly as a Data Processor pursuant to Article 4(8) of the UK GDPR on behalf of the commercial Customer (the Haulier, Logistics Operator, or Carrier) who acts as the primary Data Controller with respect to:\n(a) Driver mobile application telematics, including real-time GPS coordinates, route histories, and speed pings;\n(b) Driver shift timestamps, continuous driving counters, tachograph advisory calculations, and Working Time Directive (WTD) intervals;\n(c) Driver photographic defect submissions (walkaround checks), uploaded fuel receipts, pump receipts, and vehicle registration linkage;\n(d) Subcontractor, agency worker, or PAYE driver payroll rate attributions and route yields.\n\n2.3 Absence of Direct Driver Employment Nexus: Tachyo LTD maintains no direct contractual, employment, or agency nexus with individual drivers operating mobile telematics endpoints. The commercial Customer warrants that it maintains lawful basis under Article 6 of the UK GDPR to instruct Tachyo LTD to process driver personal data.',
-      },
-      {
-        heading: '3. Exhaustive Taxonomy of Processed Data',
-        body: 'Tachyo LTD collects and processes distinct categories of electronic, visual, and spatial information across the web platform and native driver mobile interfaces:\n\n3.1 Account & Identity Records:\n(a) Full legal name, corporate trade name, job title, and transport role (e.g., Operator Licence Holder, Transport Manager, Traffic Dispatcher, Driver);\n(b) Business contact details, including corporate physical address, dispatch depot postcodes, business email address, and mobile dispatch telephone numbers;\n(c) Encrypted password hashes, session cookies, multi-factor authentication (MFA) tokens, and IP audit trails.\n\n3.2 Real-Time Spatial & Device Telematics (GPS & Hardware Data):\n(a) High-frequency Global Navigation Satellite System (GNSS/GPS) coordinates, including latitude, longitude, altitude, horizontal accuracy tolerances, and bearing;\n(b) Telematics vector calculations, including calculated road speeds (mph), acceleration curves, idling stationary states, and depot geofence entry/exit pings;\n(c) Mobile hardware diagnostics: hardware model (e.g., iPhone 15, Samsung Galaxy), operating system version, mobile network operator, battery level percentage, and location permission state (Always, While Using, Denied).\n\n3.3 Compliance & Working Hours Telemetry:\n(a) Shift start, pause, rest, and termination timestamps recorded via manual driver touch-event or telemetry shift triggers;\n(b) Segmented calculation arrays: continuous driving duration (EC 561/2006 4.5-hour counter), cumulative rest periods, 6.0-hour WTD continuous duty counters, and daily shift span (13h/15h spreadover tracking);\n(c) Assigned tractor unit registrations (VRM), trailer identification plates, and digital coupling events.\n\n3.4 Visual Evidence, Image Metadata & OCR Extraction:\n(a) Photographic walkaround defect captures submitted via device camera (e.g., cracked lenses, tyre bulges, bodywork damage);\n(b) Exchangeable Image File Format (EXIF) metadata embedded within uploaded images, including hardware camera specs, timestamps, and embedded GPS location stamps at the moment of photo capture;\n(c) Commercial fuel and lubricant purchase receipts uploaded for expense tracking;\n(d) Optical Character Recognition (OCR) raw text vectors extracted from fuel pump dockets, including date, fuel volume (litres), total financial value (£ GBP), and vendor VAT registration numbers.',
-      },
-      {
-        heading: '4. Statutory Lawful Bases for Data Processing (Article 6 UK GDPR)',
-        body: 'Under Section 8 of the Data Protection Act 2018 and Article 6(1) of the UK GDPR, Tachyo LTD relies on distinct legal bases to justify the capture and retention of data across its services:\n\n4.1 Performance of Commercial Contract (Article 6(1)(b) UK GDPR):\n(a) Provision of the Tachyo Software-as-a-Service (SaaS) web panel, maintenance of active enterprise tenants, and administrative user identity management;\n(b) Real-time routing of mobile check-in telemetry from driver field units to authorized operator dispatch cockpits;\n(c) Calculation of delivery yields, load matching against carrier CSV/XLSX manifests, and generation of driver gross margin tables.\n\n4.2 Compliance with Statutory & Regulatory Obligations (Article 6(1)(c) UK GDPR):\n(a) Processing transaction ledgers, VAT documentation, and billing manifests pursuant to the Value Added Tax Act 1994 and UK corporate taxation accounting mandates;\n(b) Providing auditable roadworthiness logs, roller brake test records, and defect rectifications necessary for the Customer to discharge duties under the Goods Vehicles (Licensing of Operators) Act 1995 and Driver and Vehicle Standards Agency (DVSA) statutory maintenance guidelines;\n(c) Facilitating compliance with tachograph and driving hours verification pursuant to Retained Regulation (EC) 561/2006 and the Road Transport (Working Time) Regulations 2005.\n\n4.3 Legitimate Commercial Interests (Article 6(1)(f) UK GDPR):\n(a) Algorithmic heuristics applied to raw defect inputs to prioritize workshop triage (e.g., immediate Vehicle Off Road [VOR] grounding notices);\n(b) Security monitoring, network penetration prevention, denial-of-service mitigation, and IP abuse prevention;\n(c) Aggregated, fully anonymized statistical analysis of component failure rates across HGV classes to improve predictive maintenance algorithms (with all vehicle registrations and corporate identifiers scrubbed).\n\n4.4 Operator’s Lawful Basis for Employee / Subcontractor Telematics:\n(a) Tachyo LTD does not rely on individual worker "Consent" (Article 6(1)(a)) due to the systemic imbalance of power inherent in employment and agency relationships, as recognized by the Information Commissioner’s Office (ICO);\n(b) The Customer warrants that its telematics surveillance is justified under its own Legitimate Interests Assessment (LIA), statutory transport compliance obligations, or formal workforce Data Protection Impact Assessment (DPIA) prior to provisioning the Tachyo Driver application to any driver.',
-      },
-      {
-        heading: '5. Device Hardware, GPS Telematics & Operating System Boundary',
-        body: 'This section sets out the explicit operational boundary between the Tachyo mobile software layer and the underlying mobile device hardware (Apple iOS and Google Android).\n\n5.1 Device Permissions Architecture:\n(a) Fine Location Services (GNSS/GPS): The mobile application requires permission to access high-accuracy GPS coordinates (ACCESS_FINE_LOCATION on Android; kCLAuthorizationStatusAuthorizedAlways or kCLAuthorizationStatusAuthorizedWhenInUse on iOS).\n(b) Foreground & Background Tracking: Continuous route calculations and geofence pings require background execution capability to prevent data loss while navigation software or camera apps run concurrently.\n\n5.2 Operational Tracking Scope & Hardware Dissociation:\n(a) Active Duty Binding: Tachyo’s software engine is programmatically instructed to process and record GPS telemetry vectors exclusively during an active duty shift (from the moment a driver confirms "Start Shift" or "Asset Check-In" until the driver executes "End Shift").\n(b) Hardware Level Persistence: The Customer and the Driver acknowledge that modern mobile operating systems control low-level location chipsets independently. While the Tachyo application halts the recording, processing, and database storage of geographic coordinates upon "End Shift", complete hardware-level decoupling requires the device user to toggle off location permissions in device system settings.\n(c) Strict Exclusion of Post-Shift Processing: Tachyo LTD covenants that it does not inspect, process, log, monetize, or provide to the Transport Manager any geographic location data received outside an active shift state. Any raw location packets pinged while a shift is inactive are dropped at the edge gateway without persistence.\n\n5.3 Camera & Local Media Storage Boundaries:\n(a) Device camera permissions are accessed strictly upon deliberate user initiation to capture visual proof of physical vehicle defects or fuel purchase dockets;\n(b) The application does not maintain persistent background access to the camera hardware or unrelated photo library assets outside the designated capture container.',
-      },
-      {
-        heading: '6. Data Residency, Security & Storage Architecture',
-        body: '6.1 Territorial Data Residency (United Kingdom):\n(a) All primary databases, transaction logs, telematics records, and uploaded image files are hosted exclusively within the United Kingdom;\n(b) Physical infrastructure is provisioned through Supabase Inc. utilizing Amazon Web Services (AWS) in the London Region (eu-west-2);\n(c) Tachyo LTD guarantees that zero Customer personal data, driver location coordinates, or compliance dockets are transferred outside the territorial boundaries of the United Kingdom, eliminating cross-border transfer mechanisms under Chapter V of the UK GDPR.\n\n6.2 Cryptographic & Technical Safeguards:\n(a) Data in Transit: All communications between client browsers, native driver mobile endpoints, and the API gateway are encrypted using Transport Layer Security (TLS 1.3), enforcing HTTP Strict Transport Security (HSTS);\n(b) Data at Rest: Database storage volumes, database backups, and media buckets are secured using Advanced Encryption Standard (AES-256);\n(c) Access Governance: Production database access is governed by strict Role-Based Access Control (RBAC), multi-factor hardware security keys (FIDO2), and automated audit trails.\n\n6.3 Data Minimization & Retention Schedules:\n(a) Fleet Safety Inspections & VOR Records: Retained for fifteen (15) months in accordance with DVSA statutory guide to maintaining roadworthiness;\n(b) Driver Working Time & Duty Counters: Retained for twenty-four (24) months to fulfill statutory inspection criteria under the Road Transport (Working Time) Regulations 2005;\n(c) Financial & Billing Manifests: Retained for six (6) full financial years plus the current operating year pursuant to Section 388 of the Companies Act 2006 and HMRC requirements;\n(d) Raw GPS Coordinate Breadcrumbs: Pruned or consolidated into generalized route vectors after ninety (90) days, unless an open insurance claim or active accident report mandates preservation.',
-      },
-      {
-        heading: '7. Authorized Third-Party Sub-Processors & Infrastructure Partners',
-        body: 'Tachyo LTD maintains formal Data Processing Agreements containing statutory Article 28 UK GDPR commitments with all downstream service providers:\n\n7.1 Supabase Inc. (Database & Authentication Engine):\nFunction: Database hosting, edge compute, and user identity management.\nLocation: Dedicated infrastructure deployed in AWS London (eu-west-2), UK.\n\n7.2 Machine-Vision OCR Processing Engine:\nFunction: Parsing numerical text from fuel receipt images.\nSecurity Commitment: Image streams processed ephemerally within the AWS London perimeter without permanent retention of raw imagery outside Tachyo’s encrypted storage.',
-      },
-      {
-        heading: '8. Data Subject Rights, Inquiries & Subject Access Requests (SARs)',
-        body: 'Under Chapter III of the UK GDPR and the Data Protection Act 2018, individuals possess statutory entitlements regarding their personal data. The operational mechanics for executing these rights depend strictly on whether Tachyo LTD acts as an independent Controller or as a technical Processor.\n\n8.1 Scope of Statutory Rights:\n(a) Right of Access (Article 15 UK GDPR): The entitlement to obtain formal confirmation as to whether personal data is being processed and receive a structured copy of all associated records.\n(b) Right to Rectification (Article 16 UK GDPR): The entitlement to mandate the correction of inaccurate personal data or completion of incomplete operational records.\n(c) Right to Erasure / "Right to be Forgotten" (Article 17 UK GDPR): The right to request the irreversible deletion of personal data, subject to the statutory retention exclusions detailed in Clause 8.4.\n(d) Right to Restriction of Processing (Article 18 UK GDPR): The right to freeze the active processing of records during ongoing disputes regarding accuracy or lawful basis.\n(e) Right to Data Portability (Article 20 UK GDPR): The entitlement to receive personal data in a structured, commonly used, and machine-readable format (e.g., CSV, JSON).\n(f) Right to Object (Article 21 UK GDPR): The entitlement to challenge data processing predicated upon Legitimate Interests under Article 6(1)(f).\n\n8.2 Processing Subject Access Requests for Direct Account Data (Tachyo as Controller):\n(a) Transport Managers, enterprise account holders, and administrative personnel exercising rights over billing, account credentials, or corporate communications must submit a formal request via email to privacy@tachyo.co.uk.\n(b) Tachyo LTD shall confirm receipt within five (5) business days and complete identity verification using multi-factor cryptographic credentials.\n(c) Compliant disclosures shall be executed without undue delay and at the latest within one (1) calendar month of receipt, extensible by two (2) further months for complex enterprise queries in accordance with Article 12(3) UK GDPR.\n\n8.3 Protocol for Employed, Subcontracted, and Agency Drivers (Tachyo as Processor):\n(a) Where a commercial driver (whether employed via PAYE, engaged as an independent subcontractor, or supplied via an employment agency) submits a SAR directly to Tachyo LTD concerning telematics, GPS traces, fuel receipts, or shift logs, Tachyo LTD acts strictly as a Data Processor.\n(b) Tachyo LTD possesses neither the lawful authority nor the independent legal entitlement to alter, disclose, or delete Customer-controlled operational records without express written authorization from the primary Data Controller (the Haulier / Transport Operator).\n(c) Routing SLA: Tachyo LTD covenants to notify and forward any driver-originated SAR or inquiry to the designated Transport Manager of the relevant Customer within three (3) business days of electronic receipt.\n(d) Tachyo LTD shall provide technical tooling enabling the Customer to extract, export, or redact driver records to fulfill statutory deadlines, but legal accountability for timely response rests exclusively with the Customer.\n\n8.4 Statutory Precedence Over Erasure Requests (Legal & Regulatory Overrides):\n(a) The Right to Erasure under Article 17 is expressly curtailed where continued retention is necessary for compliance with a legal obligation or the establishment, exercise, or defence of legal claims pursuant to Article 17(3)(b) and (e) UK GDPR.\n(b) Requests by drivers to purge shift timestamps, telematics traces, or defect audit logs shall be refused to the extent that such records are mandated for preservation by:\n(i) The Goods Vehicles (Licensing of Operators) Act 1995 (15-month roadworthiness inspection preservation);\n(ii) The Road Transport (Working Time) Regulations 2005 (24-month working time enforcement);\n(iii) The Limitation Act 1980 (statutory 6-year period for commercial contract and tortious negligence claims).',
-      },
-      {
-        heading: '9. Automated Processing, Algorithmic Heuristics & Profiling (Article 22 UK GDPR)',
-        body: 'This section formally defines the mathematical and heuristic nature of the Tachyo platform to disclaim the existence of solely automated legal decision-making.\n\n9.1 Absence of Solely Automated Determinations:\n(a) Tachyo LTD does not execute automated decision-making processes that produce legal effects concerning individuals or similarly significantly affect them within the statutory definition of Article 22(1) UK GDPR.\n(b) The software does not automatically levy disciplinary sanctions, adjust contractual remuneration rates, or terminate driver access tokens without human intervention.\n\n9.2 Algorithmic Triage & Heuristic UI Indicators:\n(a) The platform applies deterministic algorithms to raw input data to generate advisory visualizations, specifically utilizing:\n(i) Red (#CC0000) for "Critical VOR" states where an unresolved major defect or an overdue inspection (≤ 0 days) is detected;\n(ii) Amber (#F59E0B) for "Action Required / Due Soon" states within user-configured threshold envelopes;\n(iii) Emerald (#10B981) for "Compliant" states where operational tolerances remain within configured parameters.\n(b) These heuristic classifications represent computational summaries of stored database records and do not constitute autonomous expert determinations.\n\n9.3 Mandatory "Human-in-the-Loop" Operational Architecture:\n(a) Any operational action that impacts vehicle roadworthiness, legal compliance, or driver duty status mandates an affirmative manual action by a qualified human operator (e.g., driver walkaround verification, Transport Manager sign-off, or certified workshop clearance).\n(b) The customer acknowledges that Tachyo’s algorithms function as operational decision-support software and that sole professional accountability for vehicle release rests with the Operator Licence holder.\n\n9.4 Margin, Yield & Performance Calculations:\n(a) Calculations displayed within profitability and driver yield dashboards (e.g., gross margin percentages, hourly revenue yield, fuel efficiency indicators) are arithmetic aggregations derived from uploaded carrier manifests, shift timestamps, and approved fuel receipts.\n(b) Such calculations serve analytical operational purposes only and must be independently audited by the Customer before implementation in payroll systems or statutory tax filings.',
-      },
-      {
-        heading: '10. Personal Data Breach Management & Incident Notification',
-        body: 'Tachyo LTD maintains rigorous incident response protocols aligned with the Data Protection Act 2018 and National Cyber Security Centre (NCSC) guidance.\n\n10.1 Definition of a Security Incident: A personal data breach constitutes any confirmed breach of security leading to the accidental or unlawful destruction, loss, alteration, unauthorized disclosure of, or access to, personal data transmitted, stored, or otherwise processed within the AWS London infrastructure.\n\n10.2 Processor-to-Controller Notification Protocols (Article 33(2) UK GDPR):\n(a) Upon confirming a personal data breach affecting Customer fleet, telematics, or driver data, Tachyo LTD shall notify the primary account administrator and designated Transport Manager without undue delay, and in any event within forty-eight (48) hours of formal confirmation.\n(b) The notification shall detail:\n(i) The nature and technical vector of the personal data breach;\n(ii) The approximate categories and volume of data subjects and telematics records implicated;\n(iii) The identity and contact coordinates of the Data Protection Officer;\n(iv) Immediate mitigation measures implemented to contain the security incident;\n(v) Recommended containment actions for the Customer.\n\n10.3 Direct Supervisory Reporting (Tachyo as Controller — Article 33(1) UK GDPR): Where a confirmed breach occurs concerning data for which Tachyo LTD acts as an independent Controller (e.g., administrative account credentials, billing tokens, corporate identity data), Tachyo LTD shall formally notify the Information Commissioner’s Office (ICO) within seventy-two (72) hours of becoming aware of the event, unless the breach is assessed as unlikely to result in a risk to the rights and freedoms of natural persons.\n\n10.4 Forensic Preservation & Remediation Commitments: Tachyo LTD shall preserve all relevant network audit trails, server access logs, and edge firewall records within its AWS London perimeter for forensic analysis and provide reasonable technical assistance to Customers in discharging their notification obligations under Article 34 UK GDPR.',
-      },
-      {
-        heading: '11. Statutory Disclosures, Law Enforcement & Regulatory Cooperation',
-        body: '11.1 Subpoenas, Court Warrants & Judicial Orders:\n(a) Tachyo LTD shall not disclose personal data to third parties except where compelled to do so by a valid order issued by a court of competent jurisdiction within England and Wales (including the High Court, Crown Court, or County Court).\n(b) Prior to executing any judicial disclosure, Tachyo LTD shall review the legal validity of the warrant with external legal counsel and, where legally permissible, provide prompt written notification to the affected Customer to enable them to seek protective relief.\n\n11.2 Regulatory Oversight (DVSA & Traffic Commissioners):\n(a) The Customer acknowledges that records stored within the Tachyo platform concerning vehicle maintenance, defect rectification, and driver hours may be subject to inspection by the Driver and Vehicle Standards Agency (DVSA) or formal request by a Traffic Commissioner for Great Britain under the Goods Vehicles (Licensing of Operators) Act 1995.\n(b) Tachyo LTD provides self-service export utilities to enable Customers to produce required compliance packs during statutory audits or Public Inquiries (PI).\n\n11.3 Police Investigations & Road Traffic Incident Inquiries:\n(a) Under Schedule 2, Part 1, Paragraph 2 of the Data Protection Act 2018, Tachyo LTD may process and disclose specific telematics records (e.g., historical GPS breadcrumbs, speed vectors, or shift logs) to Police forces in England, Wales, or Police Scotland where:\n(i) The request is formally submitted via an official Section 29 / Schedule 2 Data Protection Request Form signed by an authorized Police Officer;\n(ii) The disclosure is strictly necessary for the prevention or detection of crime, or the apprehension or prosecution of offenders (e.g., investigation of fatal or serious road collisions under the Road Traffic Act 1988).',
-      },
-    ],
-  },
-  terms: {
-    title: 'TACHYO LTD — B2B MASTER SAAS AGREEMENT & TERMS OF SERVICE',
-    sections: [
-      {
-        heading: '1. Definitions & Commercial B2B Status',
-        body: '1.1 Parties: This Master Services Agreement ("Agreement") is entered into between Tachyo LTD registered at 20 South Street, Doncaster, England, DN4 5FH ("Tachyo", "Provider"), and the commercial entity subscribing to the Service ("Customer", "Operator").\n\n1.2 Strict Exclusion of Consumer Law: The Service is supplied solely on a business-to-business (B2B) basis for commercial transport fleet operations. To the fullest extent permitted by law, the provisions of the Consumer Rights Act 2015 and the Consumer Contracts (Information, Cancellation and Additional Charges) Regulations 2013 are expressly excluded.\n\n1.3 Authority to Bind: The individual accepting these terms warrants that they possess legal authority to enter into binding commercial contracts on behalf of the Customer entity.',
-      },
-      {
-        heading: '2. SaaS Licence Grant & Access Restrictions',
-        body: '2.1 Scope of Licence: Tachyo grants the Customer a non-exclusive, non-transferable, revocable licence to access the web dispatch platform and deploy the mobile PWA endpoint to authorized drivers solely for internal fleet telematics and compliance management.\n\n2.2 Prohibited Conduct: The Customer shall not, and shall not permit any employee, agency worker, or third party to:\n(a) Reverse engineer, decompile, or extract source code from the Tachyo platform;\n(b) Resell, sub-license, white-label, or provide commercial bureau dispatch services to external hauliers without prior written consent;\n(c) Inject synthetic telemetry, manipulate GPS time-series records, or simulate vehicle inspections through programmatic scripting.',
-      },
-      {
-        heading: '3. Heuristic UI, Algorithmic Indicators & Statutory Roadworthiness Disclaimer',
-        body: '3.1 Non-Certification Status of Visual Signals: The Customer acknowledges that all visual status indicators, color-coded badges, and operational banners displayed across the Service:\n(a) Emerald Green (#10B981 / "Compliant"): Signifies solely that recorded database entries have not triggered a mathematical threshold alert based on user-entered parameters;\n(b) Amber (#F59E0B / "Due Soon"): Signifies solely that an upcoming statutory date falls within the Customer-configured warning lead time;\n(c) Brand Red (#CC0000 / "Critical VOR"): Reflects an active recorded safety defect or expired inspection date (≤ 0 days);\n(d) Do NOT constitute a statutory Certificate of Roadworthiness, mechanical sign-off, or verification under the Road Traffic Act 1988.\n\n3.2 Mandatory Human Verification: The visual representation of an asset as "Compliant" or "Green" within the UI shall never replace, diminish, or alter the driver’s statutory duty to conduct a physical pre-use walkaround inspection, nor the Transport Manager\'s duty to independently inspect workshop documentation.\n\n3.3 Zero Liability for Roadside Enforcement & DVSA Sanctions: Tachyo LTD disclaims all liability for:\n(a) Prohibition notices (including immediate or delayed PG9 notices) issued by DVSA examiners or Police constables;\n(b) Roadside vehicle impoundments, fixed penalty notices, or immobilization fees;\n(c) Overdue Periodic Maintenance Inspections (PMIs) or missed Roller Brake Tests resulting from inaccurate date entries by the Customer.',
-      },
-      {
-        heading: '4. Operator Licence (O-Licence) Statutory Compliance',
-        body: '4.1 Primacy of Statutory Undertakings: The Customer, as the statutory Operator Licence holder under the Goods Vehicles (Licensing of Operators) Act 1995, retains exclusive, non-delegable legal accountability for fulfilling all license undertakings before the Traffic Commissioners for Great Britain.\n\n4.2 Transport Manager Professional Responsibility: Tachyo functions strictly as passive operational software. It does not act as, nor replace the statutory functions of, a professionally competent Transport Manager (CPC holder).\n\n4.3 Audit & Public Inquiry Disclaimers: In the event that the Customer is summoned to a formal Public Inquiry (PI) or Preliminary Hearing before a Traffic Commissioner, Tachyo LTD accepts zero responsibility for regulatory curtailments, licence suspensions, or revocations resulting from poor maintenance regimes or driver hours breaches.',
-      },
-      {
-        heading: '5. Financial Yield Analytics, Smart CSV Ingestion & Fuel OCR Disclaimers',
-        body: '5.1 Advisory Nature of Financial Computations:\n(a) All figures generated across the Profitability and Settlement dashboards (including Gross Billed Revenue, Shift Payroll Yield, Fuel Running Costs, and Gross Profit Margins) represent computational estimates derived from Customer-provided inputs.\n(b) The Service is an operational management aid and does not constitute professional accounting, taxation, or payroll processing software under the purview of HM Revenue & Customs (HMRC).\n\n5.2 Carrier Remittance & Manifest Parsing (Fuzzy Ingestion):\n(a) While the platform employs heuristic algorithms to auto-detect and map columns from carrier remittance documents (including Amazon Relay, DHL, Eddie Stobart, and third-party freight brokers), the Customer maintains sole responsibility for confirming the accuracy of rate mappings prior to reconciliation.\n(b) Tachyo LTD accepts zero liability for discrepancies, missing rate items, disputed demurrage charges, or carrier chargebacks resulting from malformed CSV/XLSX imports.\n\n5.3 Fuel Docket Machine-Vision OCR Parsing:\n(a) Optical Character Recognition (OCR) applied to driver fuel receipts is subject to physical image degradation (e.g., thermal ink fade, poor lighting, or camera distortion).\n(b) Extracted totals, volumes in litres, and VAT registrations must be manually audited and approved by the Customer\'s dispatch or accounts team before export. Tachyo disclaims all liability for incorrect input VAT reclaim submissions made to HMRC.\n\n5.4 Payroll Exclusion & Wage Dispute Indemnity:\n(a) Calculations of driver earnings based on hourly rates, day rates, or per-mile allocations serve purely for internal job-costing analysis.\n(b) The Customer warrants that formal driver payroll, minimum wage compliance (National Minimum Wage Act 1998), and working time pay (Working Time Regulations 1998) are managed through an independent payroll system. The Customer shall indemnify Tachyo against any driver unlawful deduction of wages claims before an Employment Tribunal.',
-      },
-      {
-        heading: '6. Absolute Limitation of Financial Liability (The Liability Cap)',
-        body: '6.1 Uncapped Liabilities (Statutory Protections): Nothing in this Agreement shall limit or exclude either party\'s liability for:\n(a) Death or personal injury caused by its negligence;\n(b) Fraud or fraudulent misrepresentation;\n(c) Any other liability that cannot be excluded under the laws of England and Wales.\n\n6.2 Consequential & Indirect Loss Exclusion: To the maximum extent permitted by the Unfair Contract Terms Act 1977 (UCTA), Tachyo LTD shall have no liability to the Customer, whether in contract, tort (including negligence), breach of statutory duty, or otherwise, for:\n(a) Loss of profits, commercial contracts, or revenue (including cancellation of haulier contracts by Amazon, DHL, or prime contractors);\n(b) Loss of business opportunity, goodwill, or commercial reputation;\n(c) Fines, fixed penalties, or regulatory levies imposed by the DVSA, Traffic Commissioners, or Police constables;\n(d) Loss, corruption, or temporary inaccessibility of data or telematics breadcrumbs.\n\n6.3 Total Aggregate Financial Ceiling:\n(a) Subject to Clause 6.1, Tachyo LTD’s total aggregate liability arising out of or related to the Service, whether in contract, tort, or otherwise, shall be strictly limited to the total subscription fees actually paid by the Customer to Tachyo LTD in the three (3) months immediately preceding the event giving rise to the claim.\n(b) Both parties explicitly agree that this financial cap satisfies the requirement of reasonableness under Section 11 of the Unfair Contract Terms Act 1977, taking into account the subscription pricing model.',
-      },
-      {
-        heading: '7. 14-Day Commercial Guarantee, Cancellation & Cryptographic Data Purge',
-        body: '7.1 14-Day Money-Back Commercial Guarantee:\n(a) New enterprise subscribers may terminate their subscription within fourteen (14) calendar days of the initial subscription payment date.\n(b) Upon receipt of written termination to support@tachyo.co.uk within this 14-day window, Tachyo LTD shall process a 100% refund of the initial subscription fee to the original payment method within five (5) business days.\n\n7.2 Post-Termination 14-Day Data Export Window:\n(a) Following account cancellation or termination, the Customer is granted a strict window of fourteen (14) calendar days to access the web panel and execute self-service data exports (CSV and PDF compliance logs).\n(b) During this 14-day window, telematics ingestion and mobile app check-ins are suspended; the portal operates in read-only export mode.\n\n7.3 Irreversible Cryptographic Hard Purge:\n(a) Exactly at 23:59 BST on the fourteenth (14th) calendar day following termination, the system automatically executes a script executing a permanent hard delete across all Customer databases, database backups, uploaded walkaround defect photos, and fuel receipt dockets stored within AWS London (eu-west-2).\n(b) Following this automated event, data recovery is mathematically impossible. Tachyo LTD disclaims all responsibility for Customer records lost due to failure to export compliance logs within the 14-day window prior to statutory DVSA audits.',
-      },
-      {
-        heading: '8. Governing Law, Dispute Resolution & Jurisdiction',
-        body: '8.1 Governing Law: This Agreement and any dispute or claim arising out of or in connection with it or its subject matter or formation (including non-contractual disputes or claims) shall be governed by and construed in accordance with the laws of England and Wales.\n\n8.2 Mandatory Pre-Litigation Executive Negotiation: Prior to initiating formal court proceedings, senior commercial executives of both parties must engage in good-faith negotiations for a period of not less than thirty (30) calendar days following electronic delivery of a formal Dispute Notice.\n\n8.3 Exclusive Jurisdiction: Each party irrevocably agrees that the Courts of England and Wales (specifically sitting in Doncaster, Sheffield, or London) shall have exclusive jurisdiction to settle any dispute or claim arising out of or in connection with this Agreement.',
-      },
-    ],
-  },
-  dpa: {
-    title: 'TACHYO LTD — DATA PROCESSING ADDENDUM (DPA)',
-    sections: [
-      {
-        heading: 'Document Reference: TCH-UK-DPA-2026-V1',
-        body: 'Pursuant to Article 28 of the UK General Data Protection Regulation (UK GDPR).\n\nParties: Tachyo LTD ("Data Processor") and the Contracting Fleet Operator ("Data Controller").',
-      },
-      {
-        heading: '1. Scope, Subject Matter & Statutory Roles',
-        body: '1.1 Regulatory Scope: This Addendum governs the processing of personal data by Tachyo LTD on behalf of the Customer in connection with the provision of the Tachyo fleet telematics, compliance, and yield platform pursuant to Article 28(3) of the UK GDPR.\n\n1.2 Designation of Roles:\n(a) The Customer is and shall remain the Data Controller in respect of all fleet operational data, including driver location data, shifts, tachograph advisory calculations, walkaround defect images, and fuel receipts.\n(b) Tachyo LTD is and shall act strictly as the Data Processor acting solely under the documented instructions of the Customer.\n\n1.3 Details of Processing Activities:\n(a) Subject Matter: Automated ingestion, calculation, display, and storage of commercial vehicle fleet telematics, driver duty timestamps, vehicle roadworthiness logs, and delivery remittance reconciliation.\n(b) Duration: The duration of the Customer\'s commercial subscription plus the mandatory 14-day data export and retention window.\n(c) Categories of Data Subjects: Commercial HGV drivers (employed under PAYE, engaged as self-employed subcontractors, or supplied via third-party driver recruitment agencies), Transport Managers, and logistics dispatchers.\n(d) Types of Personal Data: Driver full names, internal identification numbers, mobile GPS coordinates, vehicle registration mark (VRM) linkage, shift hours, photographs of defect walkaround inspections, and fuel pump receipt images.',
-      },
-      {
-        heading: '2. Processor Obligations & Documented Instructions',
-        body: '2.1 Processing Instructions: Tachyo LTD shall process personal data only on documented instructions from the Customer (including via the configuration settings and user interactions within the SaaS dashboard), unless required to do so by the laws of England and Wales or statutory UK public authority orders.\n\n2.2 Staff Confidentiality: Tachyo LTD guarantees that all software engineers, support specialists, and personnel authorized to access production databases have committed themselves to strict statutory obligations of confidentiality.\n\n2.3 Technical & Organizational Measures (Security): Tachyo LTD shall maintain appropriate technical and organizational measures to ensure a level of security appropriate to the risk, including:\n(a) Storage of database records strictly within AWS London (eu-west-2);\n(b) Cryptographic encryption of database storage volumes and backups using Advanced Encryption Standard (AES-256);\n(c) Enforced end-to-end transport layer encryption (TLS 1.3) across all API communications;\n(d) Automated daily database snapshot backups retained in an encrypted state.',
-      },
-      {
-        heading: '3. Sub-Processors & Infrastructure Authorisation',
-        body: '3.1 General Written Authorisation: The Customer hereby grants Tachyo LTD general written authorisation to engage the third-party sub-processors specified below:\n(a) Supabase Inc. — Managed PostgreSQL Database Engine & Authentication (hosted in AWS London, UK);\n(b) Amazon Web Services EMEA SARL — S3 Object Storage for defect images and fuel dockets (AWS London eu-west-2, UK);\n(c) Stripe Payments UK, Ltd. — Subscription payment processing and billing infrastructure (London, UK);\n(d) Twilio Ireland Limited / SendGrid UK — SMS VOR safety alerts and critical two-factor notifications.\n\n3.2 Sub-Processor Flow-Down: Tachyo LTD warrants that it imposes statutory data protection obligations no less onerous than those set out in this DPA upon every sub-processor via formal contract.\n\n3.3 Notification of Sub-Processor Alterations: Tachyo LTD shall provide the Customer with at least thirty (30) calendar days\' electronic notice prior to appointing any new sub-processor, providing the Customer with the commercial opportunity to object on reasonable data protection grounds.',
-      },
-      {
-        heading: '4. The Driver Employment Tribunal & Surveillance Shield (Total Indemnity)',
-        body: '4.1 Customer Warranty on Driver Transparency: The Customer expressly warrants and covenants that:\n(a) Prior to requiring or requesting any driver (whether direct employee, agency driver, or self-employed sub-contractor) to download, log into, or use the Tachyo mobile endpoint, the Customer has provided said driver with a statutory Article 13/14 UK GDPR Employee Privacy Notice;\n(b) The Customer possesses an audited lawful basis under Article 6 of the UK GDPR (such as Legitimate Interests supported by an LIA, or statutory compliance with the Goods Vehicles Act 1995) to conduct GPS tracking and duty-time verification;\n(c) The Customer maintains sole responsibility for complying with the Information Commissioner’s Employment Practices Code regarding electronic monitoring at work.\n\n4.2 Full Indemnification by Customer:\n(a) The Customer shall indemnify, defend, and hold harmless Tachyo LTD, its directors, and officers against all liabilities, losses, damages, legal costs (calculated on a full indemnity solicitor-and-own-client basis), fines, and settlements arising from:\n(i) Any claim, grievance, or Employment Tribunal action brought by a driver alleging unlawful workplace surveillance, constructive dismissal, or infringement of privacy rights under Article 8 of the European Convention on Human Rights (ECHR);\n(ii) Any enforcement action or administrative monetary penalty issued by the Information Commissioner\'s Office (ICO) resulting from the Customer\'s failure to establish a lawful basis for monitoring its transport workforce.',
-      },
-      {
-        heading: '5. Data Subject Rights & Regulatory Assistance',
-        body: '5.1 Assistance via In-Product Utilities: Taking into account the nature of the processing, Tachyo LTD shall assist the Customer by appropriate technical measures, insofar as this is commercially possible, to respond to drivers exercising statutory rights under Chapter III of the UK GDPR (including Subject Access Requests and Rectification).\n\n5.2 Driver Request Routing: Where a driver submits a Subject Access Request (SAR) directly to Tachyo LTD, Tachyo shall not disclose any Customer records directly, but shall notify the Customer\'s designated Transport Manager within three (3) business days.\n\n5.3 Exclusion of Unilateral Erasure: Tachyo LTD shall not alter, redact, or erase any historical defect inspections, maintenance confirmations, or duty hours records upon direct driver request, recognizing that such records represent statutory property of the Customer mandated for retention under the Goods Vehicles (Licensing of Operators) Act 1995.',
-      },
-      {
-        heading: '6. Audit Rights & Regulatory Inspections',
-        body: '6.1 Provision of Compliance Proof: Tachyo LTD shall make available to the Customer all information reasonably necessary to demonstrate compliance with the statutory obligations laid down in Article 28 UK GDPR.\n\n6.2 Audit Parameters:\n(a) Any physical or electronic audit by the Customer or its appointed independent auditor shall occur no more than once in any twelve-month period;\n(b) Audits mandate at least thirty (30) business days’ prior written notice;\n(c) Audits shall be conducted during normal UK business hours without disrupting operational SaaS infrastructure;\n(d) Audits shall not grant access to proprietary source code, underlying intellectual property, or data belonging to other multi-tenant fleet subscribers.',
-      },
-      {
-        heading: '7. Termination, 14-Day Export Window & Irreversible Hard Purge',
-        body: '7.1 Cessation of Processing: Upon termination or expiration of the Customer’s SaaS subscription, Tachyo LTD shall immediately halt all active telematics processing, driver check-in ingestions, and OCR parsing.\n\n7.2 Mandatory 14-Day Self-Service Export: The Customer shall maintain self-service access to the read-only reporting portal for exactly fourteen (14) calendar days post-termination to export all historical fleet compliance logs, inspection dockets, and settlement records in structured .csv format.\n\n7.3 Automated Cryptographic Purge:\n(a) At 23:59 BST on the fourteenth (14th) calendar day following subscription termination, Tachyo LTD’s automated database routines shall execute an irreversible, cryptographic hard deletion of all Customer personal data across active database tables, object storage buckets (receipts and defect photos), and temporary session logs within AWS London (eu-west-2).\n(b) Backup archives shall be overwritten and eradicated in accordance with standard disaster recovery rotation cycles (not to exceed thirty (30) days).\n\n7.4 Certification of Destruction: Upon written request received prior to the expiration of the 14-day window, Tachyo LTD shall issue an electronic Certificate of Data Destruction confirming compliance with this Clause.',
-      },
-    ],
-  },
-  telematics: {
-    title: 'TACHYO LTD — DRIVER TELEMATICS, GPS & MOBILE APP POLICY',
-    sections: [
-      {
-        heading: 'Document Reference: TCH-UK-TEL-2026-V1',
-        body: 'Statutory Alignment: UK GDPR, Data Protection Act 2018, Road Traffic Act 1988, Transport Act 1968.',
-      },
-      {
-        heading: '1. Hardware-Level Location Permissions & Operating System Architecture',
-        body: '1.1 Low-Level Hardware Permissions:\n(a) Operation of the mobile application mandates the granting of high-precision Global Navigation Satellite System (GNSS/GPS) access permissions at the operating system level:\nApple iOS: CoreLocation framework authorization set to "Always Allow" or "While Using the App";\nGoogle Android: ACCESS_FINE_LOCATION and ACCESS_BACKGROUND_LOCATION permissions.\n(b) Operating System Autonomy: The Customer and Driver acknowledge that mobile operating systems independently control hardware power states, antenna polling intervals, and permission dialogs.\n\n1.2 Distinction Between OS Permission and App Duty State:\n(a) Granting background location permissions to the device operating system enables the software container to execute location polling when the application interface is minimized.\n(b) Hardware De-coupling: Revocation of physical satellite querying can only be executed by the end-user directly through device system settings (Settings ➔ Tachyo ➔ Location ➔ Never).',
-      },
-      {
-        heading: '2. Active Duty Tracking Scope & Edge Gateway Dropping',
-        body: '2.1 Strict Shift-Bound Processing Window:\n(a) Telematics data processing, geographic vector calculations, and database persistence occur strictly and exclusively during an active duty shift.\n(b) An active duty shift is initiated programmatically when the driver completes the digital check-in sequence ("Start Shift" / "Asset Coupling") and concludes definitively when the driver executes "End Shift".\n\n2.2 Post-Shift Packet Dropping at Edge Perimeter:\n(a) Any stray GNSS telemetry packets transmitted by a device hardware background process while in an inactive or uncoupled shift state are dropped at the API edge gateway without ingestion, persistence, or display.\n(b) Tachyo LTD covenants that it maintains zero historical database records, analytical profiles, or real-time maps of driver geographic positioning outside active operational shift logs.',
-      },
-      {
-        heading: '3. Atmospheric, Subterranean & Hardware Signal Attenuation',
-        body: '3.1 Environmental Attenuation Factors: The accuracy, continuity, and availability of telematics data points are subject to external technical and atmospheric constraints beyond Tachyo LTD\'s control, including:\n(a) Signal blockage caused by transit through tunnels, subterranean loading bays, metal-clad logistics distribution hubs, or deep urban topography;\n(b) Battery preservation protocols enforced by mobile operating systems (e.g., Apple iOS Low Power Mode, Android Doze Mode, OEM memory managers);\n(c) Mobile cellular network dropouts, SIM card data starvation, or regional roaming latency.\n\n3.2 Tachograph & Driving Hours Primacy:\n(a) Calculations displayed on the mobile interface (e.g., 4.5-hour continuous driving counters, 6.0-hour Working Time Directive meters) are mathematical estimators derived from mobile motion vectors.\n(b) In the event of any divergence between Tachyo mobile software telemetry and the digital vehicle tachograph unit (VU / Smart Tacho 2), the calibrated on-board vehicle tachograph and driver smart card maintain absolute legal precedence under Retained Regulation (EC) 561/2006.\n(c) Tachyo LTD accepts zero liability for roadside DVSA driving hours infringements resulting from telemetry drift, lost pings, or device power depletion.',
-      },
-      {
-        heading: '4. Device Camera Permissions, Walkaround Proof & Fuel Receipt OCR',
-        body: '4.1 Limited Optical Access Scope:\n(a) Device camera hardware access permissions are utilized solely to capture contemporaneous evidence of vehicle roadworthiness defects during daily walkaround checks and physical fuel pump purchase dockets.\n(b) The application does not maintain automated background camera access, video streaming capability, or facial recognition biometric processing.\n\n4.2 EXIF Metadata & Geostamp Verification:\n(a) Photographs submitted through the walkaround defect inspection workflow automatically extract embedded EXIF metadata, capturing exact device timestamps and geographic coordinates at the moment of shutter actuation.\n(b) This metadata is processed to provide the Transport Manager with auditable cryptographic proof that the physical inspection was performed in proximity to the commercial asset, fulfilling DVSA Guide to Maintaining Roadworthiness evidentiary expectations.\n\n4.3 Commercial Fuel Receipts & OCR Limitations:\n(a) Photographic captures of fuel and AdBlue dockets are processed via optical machine vision solely to extract transactional integers (litres dispensed, total value in £ GBP, VAT numbers).\n(b) Drivers and dispatch staff must manually verify parsed figures against the raw receipt image. Tachyo LTD disclaims liability for fiscal or HMRC VAT filing errors resulting from folded, faded, or illegible paper dockets.',
-      },
-      {
-        heading: '5. Driver App Security & Credential Integrity',
-        body: '5.1 Prohibition of Account Sharing: Drivers shall not disclose authentication credentials or share active mobile sessions with any other driver.\n\n5.2 Vehicle Registration Association: The driver is strictly responsible for ensuring that the vehicle registration mark (VRM) entered during mobile check-in accurately matches the physical tractor unit and trailer coupled during the shift.\n\n5.3 Tampering & Mock Locations: The use of mock-location developer tools, GPS spoofing software, or modified operating system kernels (jailbreaking/rooting) is strictly prohibited and results in immediate automated account suspension and formal notification to the Operator Licence holder.',
-      },
-    ],
-  },
-};
+// The legal documents live on the website (one source of truth, so the app can
+// never drift from what customers and drivers were told). The dashboard only
+// links to them.
+const LEGAL_LINKS: { href: string; title: string; summary: string }[] = [
+  { href: 'https://tachyo.co.uk/legal/terms', title: 'Customer Terms of Service', summary: 'The agreement between Tachyo and your company.' },
+  { href: 'https://tachyo.co.uk/legal/privacy', title: 'Privacy Policy', summary: 'How Tachyo handles personal data.' },
+  { href: 'https://tachyo.co.uk/legal/dpa', title: 'Data Processing Addendum', summary: 'The Article 28 UK GDPR terms for data Tachyo processes for your company.' },
+  { href: 'https://tachyo.co.uk/legal/telematics', title: 'Telematics & GPS Policy', summary: 'When and how the Driver app collects location.' },
+  { href: 'https://tachyo.co.uk/legal/driver-privacy', title: 'Driver Privacy Notice', summary: 'The notice drivers see in the app.' },
+  { href: 'https://tachyo.co.uk/legal/acceptable-use', title: 'Acceptable Use Policy', summary: 'What you may and may not do with Tachyo.' },
+  { href: 'https://tachyo.co.uk/legal/refund-policy', title: 'Refunds & Cancellation', summary: 'Cancelling, refunds and what happens to your data.' },
+  { href: 'https://tachyo.co.uk/legal', title: 'All legal documents', summary: 'Cookies, website terms, account deletion and company details.' },
+];
 
 // Waypoints list representing the HGV route between Rossington Depot and Wheatley Depot
 const routeWaypoints = [
@@ -356,6 +206,8 @@ interface Employee {
   driver_id: string;
   full_name: string;
   phone: string;
+  /** where the driver's sign-in code is sent (migration 107) */
+  email?: string | null;
   is_active: boolean;
   hourly_rate?: number;
   fixed_rate?: number | null;
@@ -451,6 +303,9 @@ interface Shift {
   week_year?: number;
   night_out_status?: 'none' | 'pending' | 'approved' | 'rejected';
   night_out_requested?: boolean;
+  rest_started_at?: string | null;
+  rest_hours?: number | null;
+  rest_until?: string | null;
   night_out_amount?: number;
   night_out_allowance?: number | null;
   extras_amount?: number | null;
@@ -645,20 +500,6 @@ function normalizeUtcIso(raw: string): string {
   return str.endsWith('Z') || str.includes('+') ? str : `${str.replace(' ', 'T')}Z`;
 }
 
-/** "12m ago" / "3h ago" / a real date once it's old enough that a relative
- * count stops being useful — replaces raw "(2797 minutes ago)" counters
- * on the Alert Monitors cards. */
-function formatRelativeAlertTime(rawTimestamp: string): string {
-  const ms = new Date(normalizeUtcIso(rawTimestamp)).getTime();
-  const diffMins = Math.round((Date.now() - ms) / 60000);
-  if (diffMins < 1) return 'Just now';
-  if (diffMins < 60) return `${diffMins}m ago`;
-  const diffHours = Math.round(diffMins / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const d = new Date(ms);
-  return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })} • ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
-}
-
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return localStorage.getItem('admin_session') === 'true';
@@ -673,7 +514,6 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [legalModalOpen, setLegalModalOpen] = useState(false);
-  const [legalModalDoc, setLegalModalDoc] = useState<'privacy' | 'terms' | 'dpa' | 'telematics'>('privacy');
   const [rememberMe, setRememberMe] = useState(() => !!localStorage.getItem(REMEMBERED_EMAIL_KEY));
 
   // Department sign-up
@@ -695,6 +535,7 @@ export default function App() {
   const [isSendingReset, setIsSendingReset] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [newPassword, setNewPassword] = useState('');
+  const [accountPhone, setAccountPhone] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
@@ -746,7 +587,7 @@ export default function App() {
     }
   }, [userRole, activeTab]);
 
-  // Team & Access tab: the org's own driver company code + registration codes.
+  // Team & Access tab: the org's own details + registration codes.
   const [teamOrgInfo, setTeamOrgInfo] = useState<{ id: string; name: string; slug: string; plan: string; support_phone_1?: string | null; support_phone_2?: string | null } | null>(null);
   // Settings → Company: the driver app's own support-contact numbers,
   // scoped to this org (migration 039) — replaces what used to be two
@@ -994,9 +835,15 @@ export default function App() {
     () => new Set(gpsOfflineEvents.filter(e => !e.resolved_at).map(e => e.driver_id)),
     [gpsOfflineEvents],
   );
-  const [alertCategoryFilter, setAlertCategoryFilter] = useState<'all' | 'gps_offline' | 'sos' | 'idle50' | 'fuel_anomaly' | 'fuel_pending' | 'parking_pending' | 'walkaround' | 'holiday_pending' | 'access_requests' | 'risk_signoffs' | 'unroadworthy_use' | 'pin_reset' | 'account_deletion'>('all');
+  const [alertCategoryFilter, setAlertCategoryFilter] = useState<'all' | 'gps_offline' | 'sos' | 'idle50' | 'fuel_anomaly' | 'fuel_pending' | 'parking_pending' | 'walkaround' | 'holiday_pending' | 'access_requests' | 'risk_signoffs' | 'unroadworthy_use' | 'account_deletion'>('all');
   const [depots, setDepots] = useState<Depot[]>([]);
-  const [, setFleetVehicles] = useState<FleetVehicle[]>([]);
+  const [fleetVehicles, setFleetVehicles] = useState<FleetVehicle[]>([]);
+  // registration -> make, for the lorry picture in Live Tracking.
+  const vehicleMakes = useMemo(() => {
+    const m: Record<string, string> = {};
+    for (const v of fleetVehicles) if (v.make) m[v.vehicle_number.trim().toUpperCase()] = v.make;
+    return m;
+  }, [fleetVehicles]);
   const [mileageByShift, setMileageByShift] = useState<Record<string, number>>({});
   const [fuelReceipts, setFuelReceipts] = useState<FuelReceipt[]>([]);
   const [fuelReceiptLightboxUrl, setFuelReceiptLightboxUrl] = useState<string | null>(null);
@@ -1065,7 +912,26 @@ export default function App() {
   // who aren't currently pinging in) rather than only the live subset.
   const mockProgressRef = useRef<{ [driverId: string]: { index: number; direction: 'forward' | 'backward'; waitTicks: number } }>({});
   // Audio Control
-  const [isAudioMuted, setIsAudioMuted] = useState(false);
+  // Siren: OFF by default, remembered in this browser. When it is switched on, Settings -> Alerts
+  // chooses which alerts make a sound (SOS emergencies, idle alerts).
+  const [sirenPrefs, setSirenPrefs] = useState<{ enabled: boolean; sos: boolean; idle: boolean }>(() => {
+    try {
+      const raw = localStorage.getItem('tachyo_siren_prefs');
+      if (raw) {
+        const p = JSON.parse(raw);
+        return { enabled: !!p.enabled, sos: p.sos !== false, idle: !!p.idle };
+      }
+    } catch { /* no saved choice: keep the defaults */ }
+    return { enabled: false, sos: true, idle: false };
+  });
+  const updateSirenPrefs = (patch: Partial<{ enabled: boolean; sos: boolean; idle: boolean }>) =>
+    setSirenPrefs(prev => {
+      const next = { ...prev, ...patch };
+      try { localStorage.setItem('tachyo_siren_prefs', JSON.stringify(next)); } catch { /* private window: not remembered */ }
+      return next;
+    });
+  const isAudioMuted = !sirenPrefs.enabled;
+  const setIsAudioMuted = (muted: boolean) => updateSirenPrefs({ enabled: !muted });
   const audioIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const lastSirenPlayRef = useRef<number>(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -1149,8 +1015,9 @@ export default function App() {
 
   // Trigger looping sirens when unacknowledged alerts exist
   useEffect(() => {
-    const unacknowledged = alerts.filter(a => !a.acknowledged);
-    
+    // Only the kinds of alert switched on in Settings -> Alerts make a sound.
+    const unacknowledged = alerts.filter(a => !a.acknowledged && (a.is_sos ? sirenPrefs.sos : sirenPrefs.idle));
+
     if (unacknowledged.length > 0 && !isAudioMuted) {
       if (!audioIntervalRef.current) {
         playAlertSiren();
@@ -1171,17 +1038,14 @@ export default function App() {
         audioIntervalRef.current = null;
       }
     };
-  }, [alerts, isAudioMuted, playAlertSiren]);
+  }, [alerts, isAudioMuted, playAlertSiren, sirenPrefs.sos, sirenPrefs.idle]);
 
   // Driver CRUD Forms State
   const [isAddingEmployee, setIsAddingEmployee] = useState(false);
-  // One-time activation code shown after Add Employee / Reset PIN
-  // (migration 065). Once dismissed it's gone — the admin has to issue
-  // a fresh one from the row menu.
-  const [activationCodeShown, setActivationCodeShown] = useState<null | { code: string; name: string; driverId: string; reason: 'created' | 'reset' }>(null);
   const [newEmployeeName, setNewEmployeeName] = useState('');
   const [newEmployeeCode, setNewEmployeeCode] = useState('');
   const [newEmployeePhone, setNewEmployeePhone] = useState('');
+  const [newEmployeeEmail, setNewEmployeeEmail] = useState('');
   const [crudError, setCrudError] = useState('');
   // Compensation Setup, collected in the same Add Employee dialog now
   // rather than a separate step — Section 2 of the merged form.
@@ -1190,7 +1054,7 @@ export default function App() {
   const [newEmployeeBaseRate, setNewEmployeeBaseRate] = useState('16.00');
   const [newEmployeeAgency, setNewEmployeeAgency] = useState('Direct');
 
-  // Per-row "..." overflow menu (Reset PIN / Deactivate / Remove) — same
+  // Per-row "..." overflow menu (Deactivate / Remove) — same
   // open-one-at-a-time popup pattern already used for shift row actions
   // elsewhere in this app.
   const [openEmployeeMenuId, setOpenEmployeeMenuId] = useState<string | null>(null);
@@ -1200,16 +1064,32 @@ export default function App() {
   const [editFullName, setEditFullName] = useState('');
   const [editUsername, setEditUsername] = useState('');
   const [editPhone, setEditPhone] = useState('');
-  const [editNewPin, setEditNewPin] = useState('');
+  const [editEmail, setEditEmail] = useState('');
   const [editEmployeeError, setEditEmployeeError] = useState('');
   const [isSavingEmployee, setIsSavingEmployee] = useState(false);
 
+  // Registration-form details (documents, licence, bank): payroll admins only.
+  const [newDetails, setNewDetails] = useState<DriverDetails>({});
+  const [editDetails, setEditDetails] = useState<{ id: string; value: DriverDetails; loaded: string } | null>(null);
+  const [detailsVersion, setDetailsVersion] = useState(0);
+  const [employeeView, setEmployeeView] = useState<'list' | 'database'>('list');
+  const editDetailsFor = useRef('');
+
   const openEditEmployeeModal = (emp: Employee) => {
     setEditingEmployee(emp);
+    setEditDetails(null);
+    editDetailsFor.current = emp.id;
+    if (userRole === 'payroll_admin' && !isMockMode && supabase) {
+      loadDriverDetails(supabase, emp.id)
+        .then(value => {
+          if (editDetailsFor.current === emp.id) setEditDetails({ id: emp.id, value, loaded: JSON.stringify(value) });
+        })
+        .catch(e => showToast(`Couldn't load the registration details: ${e?.message ?? 'unknown error'}`, 'error'));
+    }
     setEditFullName(emp.full_name || '');
     setEditUsername(emp.driver_id || '');
     setEditPhone(emp.phone || '');
-    setEditNewPin('');
+    setEditEmail(emp.email || '');
     setEditEmployeeError('');
 
     // Prefill compensation fields too — Compensation Profiles is merged
@@ -1659,7 +1539,9 @@ export default function App() {
           carrier_name: revenueRow?.carrier_name ?? null,
         };
       });
-      setShifts(mappedShifts);
+      // A shift clocked out within 10 minutes is not a shift: it is left out everywhere
+      // (new ones are deleted by the database; this covers the ones that already exist).
+      setShifts(mappedShifts.filter((x: any) => !(x.end_time && new Date(x.end_time).getTime() - new Date(x.start_time).getTime() < 10 * 60000)));
 
       // Fetch Active Idle Alerts — joined through to the vehicle assigned
       // to the shift this alert fired on (nullable: not every shift has
@@ -2395,7 +2277,7 @@ export default function App() {
   useEffect(() => { loadDeletionRequests(); }, [loadDeletionRequests]);
 
   // "Refresh" on a No Data panel re-reads the data behind the screen on view.
-  useSectionRefresh(() => { loadData(); loadDeletionRequests(); loadPinResetRequests(); loadRiskSignoffs(); loadUnitRisk(); });
+  useSectionRefresh(() => { loadData(); loadDeletionRequests(); loadRiskSignoffs(); loadUnitRisk(); });
 
   useEffect(() => {
     if (isMockMode || !supabase || !currentOrgId) return;
@@ -2409,7 +2291,11 @@ export default function App() {
   const confirmAccountDeletion = async (r: { id: string; driver_name: string | null; driver_ref: string | null }) => {
     if (isMockMode || !supabase) return;
     const who = `${r.driver_name ?? 'this employee'}${r.driver_ref ? ` (${r.driver_ref})` : ''}`;
-    if (!window.confirm(`Permanently delete ${who} and everything attached to the account — shifts, locations, walk-around checks, defect reports, receipts, holidays, rota and their sign-in?\n\nThis cannot be undone. Only continue once you are sure the request really came from them.`)) return;
+    if (!window.confirm(`Permanently delete ${who} and everything attached to the account — shifts, locations, walk-around checks, defect reports, receipts, holidays, rota and their sign-in?
+
+Before you continue, check whether you must keep any of these records: vehicle safety and defect records for at least 15 months, working-time records for 2 years, pay and tax records generally for 6 years. If you do, export them first, or dismiss this request and tell the employee why. Uploaded photographs are kept in storage for 24 months and then deleted.
+
+This cannot be undone. Only continue once you are sure the request really came from them.`)) return;
     setDeletingRequestId(r.id);
     const { error } = await supabase.rpc('complete_account_deletion', { p_request_id: r.id });
     setDeletingRequestId(null);
@@ -2424,62 +2310,6 @@ export default function App() {
       .update({ status: 'dismissed', handled_at: new Date().toISOString() }).eq('id', id);
     if (error) { showToast(`Could not dismiss it: ${error.message}`, 'error'); return; }
     loadDeletionRequests();
-  };
-
-  // ── PIN reset requests (migration 065) ─────────────────────
-  const [pinResetRequests, setPinResetRequests] = useState<{
-    id: string;
-    driver_id: string;
-    driver_name?: string;
-    driver_code?: string;
-    requested_at: string;
-  }[]>([]);
-  const loadPinResetRequests = useCallback(async () => {
-    if (isMockMode || !supabase || !currentOrgId) return;
-    const { data, error } = await supabase
-      .from('driver_pin_reset_requests')
-      .select('id, driver_id, requested_at, drivers(full_name, driver_id)')
-      .eq('organization_id', currentOrgId)
-      .is('handled_at', null)
-      .order('requested_at', { ascending: false });
-    if (error) {
-      console.error('loadPinResetRequests failed:', error.message);
-      return;
-    }
-    setPinResetRequests((data ?? []).map((r: any) => ({
-      id: r.id, driver_id: r.driver_id, requested_at: r.requested_at,
-      driver_name: r.drivers?.full_name, driver_code: r.drivers?.driver_id,
-    })));
-  }, [isMockMode, currentOrgId]);
-
-  useEffect(() => { loadPinResetRequests(); }, [loadPinResetRequests]);
-
-  useEffect(() => {
-    if (isMockMode || !supabase || !currentOrgId) return;
-    const channel = supabase
-      .channel('realtime_pin_reset')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_pin_reset_requests' }, () => loadPinResetRequests())
-      .subscribe();
-    return () => { supabase!.removeChannel(channel); };
-  }, [isMockMode, currentOrgId, loadPinResetRequests]);
-
-  const issuePinResetFromRequest = async (driverId: string, driverCode: string, driverName: string) => {
-    if (isMockMode || !supabase) return;
-    try {
-      const { data, error } = await supabase.functions.invoke('create-driver', {
-        body: { action: 'reset_pin', id: driverId },
-      });
-      if (error) {
-        showToast(`Could not issue an activation code: ${error.message}`, 'error');
-        return;
-      }
-      if (data?.activation_code) {
-        setActivationCodeShown({ code: data.activation_code, name: driverName, driverId: driverCode, reason: 'reset' });
-      }
-      loadPinResetRequests();
-    } catch (err: any) {
-      showToast(`Could not issue an activation code: ${err?.message ?? 'unknown error'}`, 'error');
-    }
   };
 
   // ── Unroadworthy sign-offs (migration 063) ──────────────────
@@ -3458,12 +3288,20 @@ export default function App() {
     setResetNotice(null);
 
     try {
-      const { error } = await supabase!.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin,
+      const { data, error } = await supabase!.functions.invoke('admin-password-reset', {
+        body: { email, redirect_to: window.location.origin },
       });
-
+      let failure: string | null = data?.error ?? null;
       if (error) {
-        setResetNotice({ tone: 'error', text: error.message });
+        failure = error.message;
+        try {
+          const body = await (error as any).context?.json?.();
+          if (body?.error) failure = body.error;
+        } catch (_) {}
+      }
+
+      if (failure) {
+        setResetNotice({ tone: 'error', text: failure });
       } else {
         // Supabase does not disclose whether the address exists — keep the wording neutral.
         setResetNotice({
@@ -3492,9 +3330,22 @@ export default function App() {
       return;
     }
 
+    if (accountPhone.trim() && !/^\+?[0-9 ()-]{7,20}$/.test(accountPhone.trim())) {
+      setRecoveryError('That phone number is not valid.');
+      return;
+    }
+
     setIsSavingPassword(true);
 
     try {
+      if (accountPhone.trim()) {
+        const { error: phoneError } = await supabase!.rpc('set_my_phone', { p_phone: accountPhone.trim() });
+        if (phoneError) {
+          setRecoveryError(phoneError.message);
+          setIsSavingPassword(false);
+          return;
+        }
+      }
       // Clearing the flag in the same call means a provisioned account stops
       // being diverted to this screen once the temporary password is replaced.
       const { error } = await supabase!.auth.updateUser({
@@ -3673,20 +3524,22 @@ export default function App() {
   };
 
   // ── Employee Profiles CRUD Actions ──────────────────────────
-  // A random 6-digit PIN — used by the "generate" button on both the
-  // Add Employee form and the Edit Employee reset-PIN field. Plain
-  // Math.random is fine here: this is a convenience default the admin
-  // can see and hand to the employee, not a cryptographic secret in
-  // transit — the real security boundary is the bcrypt hash it becomes
-  // once saved (hash_driver_pin(), consolidated_migration.sql).
-  const generateRandomPin = () => String(Math.floor(100000 + Math.random() * 900000));
-
   const handleAddEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
     setCrudError('');
 
-    if (!newEmployeeName.trim() || !newEmployeeCode.trim() || !newEmployeePhone.trim()) {
-      setCrudError('Please fill in the name, username and phone.');
+    if (!newEmployeeName.trim() || !newEmployeeCode.trim() || !newEmployeePhone.trim() || !newEmployeeEmail.trim()) {
+      setCrudError('Please fill in the name, username, phone and e-mail.');
+      return;
+    }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(newEmployeeEmail.trim())) {
+      setCrudError('Enter a valid e-mail address — the sign-in code is sent there.');
+      return;
+    }
+
+    const detailsError = detailsProblem(newDetails);
+    if (detailsError) {
+      setCrudError(detailsError);
       return;
     }
 
@@ -3705,6 +3558,7 @@ export default function App() {
           driver_id: cleanCode,
           full_name: cleanName,
           phone: cleanPhone,
+          email: newEmployeeEmail.trim().toLowerCase(),
         },
       });
 
@@ -3754,6 +3608,16 @@ export default function App() {
           showToast(`Employee created, but compensation setup failed: ${rateErr?.message ?? 'unknown error'} — set it from Edit.`, 'error');
         }
 
+        if (userRole === 'payroll_admin' && currentOrgId && hasDetails(newDetails)) {
+          try {
+            await saveDriverDetails(supabase, currentOrgId, createdDriver.id, newDetails);
+            setDetailsVersion(v => v + 1);
+          } catch (detailsErr: any) {
+            showToast(`Employee created, but the registration details weren't saved: ${detailsErr?.message ?? 'unknown error'}. Add them from Edit.`, 'error');
+          }
+        }
+        setNewDetails({});
+
         setEmployees(prev => {
           const m = new Map(prev.map(e => [e.driver_id, e]));
           m.set(createdDriver.driver_id, createdDriver);
@@ -3763,11 +3627,10 @@ export default function App() {
         setNewEmployeeName('');
         setNewEmployeeCode('');
         setNewEmployeePhone('');
+        setNewEmployeeEmail('');
         setNewEmployeeProfession('driver');
-        if (typeof data.activation_code === 'string') {
-          setActivationCodeShown({ code: data.activation_code, name: cleanName, driverId: createdDriver.driver_id, reason: 'created' });
-        } else if (data.activation_code_error) {
-          showToast(`Employee created, but the activation code failed: ${data.activation_code_error} — use "Reset PIN" from the row menu.`, 'error');
+        if (data.email_login) {
+          showToast(`${cleanName} can now sign in to the app with a code sent to their e-mail.`, 'success');
         }
         setNewEmployeeRateType('Hourly');
         setNewEmployeeBaseRate('16.00');
@@ -3884,7 +3747,7 @@ export default function App() {
     const cleanName = toTitleCase(editFullName.trim());
     const cleanUsername = editUsername.trim();
     const cleanPhone = editPhone.trim();
-    const cleanPin = editNewPin.trim();
+    const cleanEmail = editEmail.trim().toLowerCase();
 
     if (!cleanName || !cleanUsername) {
       setEditEmployeeError('Full Name and Username are required.');
@@ -3892,10 +3755,8 @@ export default function App() {
       return false;
     }
 
-    if (cleanPin && cleanPin.length !== 6) {
-      // Must match the driver app's login screen exactly (6 digits) — a
-      // shorter PIN here would leave the driver unable to ever log in.
-      setEditEmployeeError('New PIN must be exactly 6 digits if provided.');
+    if (cleanEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+      setEditEmployeeError('Enter a valid e-mail address — the sign-in code is sent there.');
       setIsSavingEmployee(false);
       return false;
     }
@@ -3904,7 +3765,7 @@ export default function App() {
       setEmployees(prev =>
         prev.map(emp =>
           emp.id === editingEmployee.id
-            ? { ...emp, full_name: cleanName, driver_id: cleanUsername, phone: cleanPhone }
+            ? { ...emp, full_name: cleanName, driver_id: cleanUsername, phone: cleanPhone, email: cleanEmail || null }
             : emp
         )
       );
@@ -3919,21 +3780,8 @@ export default function App() {
         full_name: cleanName,
         driver_id: cleanUsername,
         phone: cleanPhone,
+        email: cleanEmail || null,
       };
-      if (cleanPin) {
-        dbPayload.pin_hash = cleanPin;
-        // Without this the driver stays 'pending' forever if they hadn't
-        // activated yet — driver-login refuses any PIN outright while
-        // pending, no matter how correct it is, so a PIN set here would
-        // silently never work. (The hash itself is fine: a BEFORE UPDATE
-        // trigger on drivers bcrypts pin_hash on every write.)
-        dbPayload.pin_status = 'set';
-        dbPayload.pin_set_at = new Date().toISOString();
-        dbPayload.pin_locked_until = null;
-        dbPayload.pin_lock_level = 0;
-        dbPayload.pin_failed_attempts = 0;
-        dbPayload.pin_failed_since = null;
-      }
 
       const { error: dbError } = await supabase
         .from('drivers')
@@ -3941,13 +3789,15 @@ export default function App() {
         .eq('id', editingEmployee.id);
 
       if (dbError) {
-        setEditEmployeeError(`Failed to update employee: ${dbError.message}`);
+        setEditEmployeeError(dbError.message.includes('drivers_email_unique')
+          ? 'That e-mail address is already used by another employee.'
+          : `Failed to update employee: ${dbError.message}`);
         setIsSavingEmployee(false);
         return false;
       }
 
-      // 2. Invoke create-driver edge function to update Auth credentials if PIN or username changed
-      if (cleanPin || cleanUsername !== editingEmployee.driver_id) {
+      // 2. Invoke create-driver edge function to update the login if the username changed
+      if (cleanUsername !== editingEmployee.driver_id) {
         try {
           await supabase.functions.invoke('create-driver', {
             body: {
@@ -3956,7 +3806,7 @@ export default function App() {
               driver_id: cleanUsername,
               full_name: cleanName,
               phone: cleanPhone,
-              pin: cleanPin || undefined,
+              email: cleanEmail,
             },
           });
         } catch (fnErr) {
@@ -3968,7 +3818,7 @@ export default function App() {
       setEmployees(prev =>
         prev.map(emp =>
           emp.id === editingEmployee.id
-            ? { ...emp, full_name: cleanName, driver_id: cleanUsername, phone: cleanPhone }
+            ? { ...emp, full_name: cleanName, driver_id: cleanUsername, phone: cleanPhone, email: cleanEmail || null }
             : emp
         )
       );
@@ -3990,46 +3840,26 @@ export default function App() {
   // of duplicating either function's own validation/error-handling logic.
   const handleSaveEmployeeAndCompensation = async (e: React.FormEvent) => {
     if (!editingEmployee) return;
+    e.preventDefault();
     const empId = editingEmployee.id;
+    const details = editDetails?.id === empId && JSON.stringify(editDetails.value) !== editDetails.loaded ? editDetails.value : null;
+    const detailsError = details && detailsProblem(details);
+    if (detailsError) {
+      setEditEmployeeError(detailsError);
+      return;
+    }
     const personalSaved = await handleUpdateEmployee(e);
     if (personalSaved) {
       await handleSaveRate(empId);
-    }
-  };
-
-  // Migration 065: admins never see PINs. A one-time activation code
-  // is issued and shown once; the driver enters it in the app and picks
-  // their own 6-digit PIN.
-  const handleResetPin = (emp: Employee) => {
-    requestConfirm(
-      `Issue a new activation code for ${emp.full_name}? Their current PIN keeps working until they finish setting a new one.`,
-      async () => {
-        if (isMockMode || !supabase) {
-          showToast('Activation codes are not available in mock mode.', 'error');
-          return;
-        }
+      if (details && supabase && currentOrgId) {
         try {
-          const { data, error } = await supabase.functions.invoke('create-driver', {
-            body: { action: 'reset_pin', id: emp.id },
-          });
-          if (error) {
-            let msg = error.message;
-            try {
-              const body = await (error as any).context?.json?.();
-              if (body?.error) msg = body.error;
-            } catch (_) {}
-            showToast(`Could not issue an activation code: ${msg}`, 'error');
-            return;
-          }
-          if (data?.activation_code) {
-            setActivationCodeShown({ code: data.activation_code, name: emp.full_name, driverId: data.driver_id ?? emp.driver_id, reason: 'reset' });
-          }
+          await saveDriverDetails(supabase, currentOrgId, empId, details, true);
+          setDetailsVersion(v => v + 1);
         } catch (err: any) {
-          showToast(`Could not issue an activation code: ${err?.message ?? 'unknown error'}`, 'error');
+          showToast(`Registration details weren't saved: ${err?.message ?? 'unknown error'}`, 'error');
         }
-      },
-      'default'
-    );
+      }
+    }
   };
 
   const handleManualClockIn = async (driverId: string) => {
@@ -4340,7 +4170,66 @@ export default function App() {
     return `${kind}_${stamp}`;
   };
 
-  const handleExportSummaryCSV = () => {
+  // Approved holidays for the exports. Without them a holiday would be listed
+  // as a day off, so an export waits for them or says why it can't.
+  const exportHolidays = async (): Promise<Map<string, Holiday[]> | null> => {
+    if (isMockMode || !supabase || !currentOrgId) return new Map();
+    try {
+      return groupByDriver(await loadApprovedHolidays(supabase, currentOrgId));
+    } catch (e: any) {
+      showToast(`Couldn't load the holidays: ${e?.message ?? 'unknown error'}`, 'error');
+      return null;
+    }
+  };
+  // The period the days off are counted over: the Date Range, or where it is
+  // open, the first and last shift shown.
+  const daysPeriod = (list: { start_time: string }[]) => {
+    const days = list.map(s => londonDay(s.start_time)).sort();
+    return { from: reportDateStart || days[0], to: reportDateEnd || days[days.length - 1] };
+  };
+
+  // Export Timesheet: one row per duty, night outs inside it, in the column
+  // layout the office's own weekly sheet uses, with the days off added.
+  const openTimesheetExport = async () => {
+    const filtered = getFilteredShifts();
+    if (filtered.length === 0) {
+      showToast('No shifts match the current filters.', 'error');
+      return;
+    }
+    const leave = await exportHolidays();
+    if (!leave) return;
+    let weekStartsOn: WeekStart = 'sunday';
+    if (!isMockMode && supabase && currentOrgId) {
+      const { data, error } = await supabase.from('organizations').select('pay_week_starts_on').eq('id', currentOrgId).single();
+      if (error) {
+        showToast(`Couldn't load the pay week setting: ${error.message}`, 'error');
+        return;
+      }
+      if (data?.pay_week_starts_on === 'monday') weekStartsOn = 'monday';
+    }
+    const people = new Map(shifts.map(s => [s.driver_id, { name: s.driver_name || 'Driver', phone: '' }]));
+    employees.forEach(e => people.set(e.id, { name: e.full_name, phone: e.phone || '' }));
+    const rows: PreviewRow[] = buildTimesheet({
+      shifts,
+      shown: new Set(filtered.map(s => s.real_id ?? s.id)),
+      people,
+      depots,
+      holidays: leave,
+      weekStartsOn,
+    });
+    setExportPreview({
+      title: 'Driver timesheet',
+      subtitle: exportSubtitle(),
+      columns: TIMESHEET_COLUMNS,
+      rows,
+      defaultFormat: 'csv',
+      fileBase: exportFileBase('driver-shifts'),
+      storageKey: 'comp-timesheet',
+      flash: 'csv',
+    });
+  };
+
+  const handleExportSummaryCSV = async () => {
     const filteredShifts = getFilteredShifts();
     if (filteredShifts.length === 0) {
       showToast("No data available to export.", 'error');
@@ -4370,8 +4259,36 @@ export default function App() {
        if (!shift.is_week_boundary || shift.boundary_label?.includes('Part 1')) row.shifts += 1;
     });
     const r2 = (n: number) => Math.round(n * 100) / 100;
-    const rows = Object.values(summaryData)
-      .map(r => ({ ...r, hours: r2(r.hours), gross: r2(r.gross), extras: r2(r.extras), deductions: r2(r.deductions), nightOutPay: r2(r.nightOutPay) }))
+    const leave = await exportHolidays();
+    if (!leave) return;
+    const { from, to } = daysPeriod(filteredShifts);
+    // Someone who was off for the whole period is listed too, with no hours.
+    if (reportDateStart && reportDateEnd && !summarySearch.trim() && !showOnlyNightOutRequested) {
+      for (const s of restingDrivers(shifts, from, to)) {
+        const agency = employeeRates[s.driver_id]?.agency_name || 'Direct';
+        if (reportEmployeeFilter !== 'all' && s.driver_id !== reportEmployeeFilter) continue;
+        if (reportAgencyFilter !== 'all' && agency !== reportAgencyFilter) continue;
+        summaryData[s.driver_id] = {
+          name: s.driver_name || 'Driver', code: s.driver_code || '', agency,
+          shifts: 0, hours: 0, nightOuts: 0, nightOutPay: 0, extras: 0, deductions: 0, gross: 0,
+        };
+      }
+    }
+    const history = groupByDriver(shifts);
+    const rows = Object.entries(summaryData)
+      .map(([id, r]) => {
+        const d = summariseDays(history.get(id) ?? [], leave.get(id) ?? [], from, to);
+        return {
+          ...r, hours: r2(r.hours), gross: r2(r.gross), extras: r2(r.extras), deductions: r2(r.deductions), nightOutPay: r2(r.nightOutPay),
+          daysWorked: d.worked.length, workedDates: dateRuns(d.worked),
+          daysOff: d.off.length, offDates: dateRuns(d.off),
+          holidayDays: d.holiday.length, holidayDates: dateRuns(d.holiday),
+          nightRests: (history.get(id) ?? [])
+            .filter(s => { const day = londonDay(s.start_time); return day >= from && day <= to; })
+            .sort((a, b) => a.start_time.localeCompare(b.start_time))
+            .map(s => restAfter(s, history.get(id) ?? [])).filter(x => x !== undefined).map(restRange).join('; '),
+        };
+      })
       .sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
     setExportPreview({
@@ -4382,6 +4299,13 @@ export default function App() {
         { key: 'code', label: 'Employee ID' },
         { key: 'agency', label: 'Agency' },
         { key: 'shifts', label: 'Shifts Logged', kind: 'number' },
+        { key: 'daysWorked', label: 'Days Worked', kind: 'number' },
+        { key: 'workedDates', label: 'Dates Worked' },
+        { key: 'daysOff', label: 'Days Off', kind: 'number' },
+        { key: 'offDates', label: 'Days Off (Dates)' },
+        { key: 'holidayDays', label: 'Holiday Days', kind: 'number' },
+        { key: 'holidayDates', label: 'Holiday (Dates)' },
+        { key: 'nightRests', label: 'Night Out Rests (From - To)' },
         { key: 'hours', label: 'Total Hours', kind: 'hours' },
         { key: 'nightOuts', label: 'Night Outs', kind: 'number' },
         { key: 'nightOutPay', label: 'Night Out (£)', kind: 'money' },
@@ -4402,9 +4326,47 @@ export default function App() {
   // and genuinely can't be recovered here (same reason "Reset Default PIN"
   // exists) — an admin who needs a driver's login uses that action instead,
   // which shows the new PIN once at the point it's generated.
+  // Payroll admins get the whole database as a workbook, in the registration
+  // form's column order. Every cell is text, so leading zeros survive, and the
+  // file can be imported again.
+  const exportDriverDatabase = async () => {
+    if (!supabase || !currentOrgId) return;
+    try {
+      const details = await loadAllDriverDetails(supabase, currentOrgId);
+      const headers = [...FORM_HEADERS, 'Role', 'Driver ID', 'Rate Type', 'Base Rate', 'Agency', 'Active'];
+      const rows = employees.map(emp => {
+        const rate = employeeRates[emp.id] || employeeRates[emp.driver_id];
+        const isFixed = Boolean(rate?.rate_type?.toLowerCase().includes('fixed'));
+        const cells: Record<string, string> = {
+          'Email address': emp.email || '',
+          'Name and Surname': emp.full_name,
+          'Phone number': emp.phone || '',
+          'Role': emp.profession ?? 'driver',
+          'Driver ID': emp.driver_id,
+          'Rate Type': isFixed ? 'Fixed' : 'Hourly',
+          'Base Rate': String((isFixed ? rate?.fixed_rate : rate?.mon_fri_rate ?? emp.hourly_rate) ?? ''),
+          'Agency': (emp as any).agency_name || (emp as any).agency || rate?.agency_name || 'Direct',
+          'Active': emp.is_active ? 'Yes' : 'No',
+        };
+        for (const f of DETAIL_FIELDS) cells[f.header] = showValue(f, details[emp.id]?.[f.key]);
+        return headers.map(h => cells[h] ?? '');
+      });
+      const XLSX = await import('xlsx');
+      const book = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([headers, ...rows]), 'Drivers');
+      XLSX.writeFile(book, `driver-database-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch (e: any) {
+      showToast(`Export failed: ${e?.message ?? 'unknown error'}`, 'error');
+    }
+  };
+
   const handleExportEmployees = () => {
     if (employees.length === 0) {
       showToast('No drivers to export.', 'error');
+      return;
+    }
+    if (userRole === 'payroll_admin' && !isMockMode) {
+      void exportDriverDatabase();
       return;
     }
     const exportData = employees.map(emp => {
@@ -4413,6 +4375,7 @@ export default function App() {
       return {
         'Driver ID': emp.driver_id,
         'Full Name': emp.full_name,
+        'Email': emp.email || '',
         'Phone': emp.phone || '',
         'Role': emp.profession ?? 'driver',
         'Agency': (emp as any).agency_name || (emp as any).agency || rate?.agency_name || 'Direct',
@@ -4823,10 +4786,10 @@ export default function App() {
           drvRate.rate_type.toLowerCase().includes('flat')
         ));
 
-    // A shift under 15 minutes reads as a test/accidental clock-in, not
-    // real work — the DB trigger already zeroes total_pay for these
-    // unless a manager explicitly overrides it (Edit Payroll drawer).
-    const isMicroShift = (s.total_hours ?? 0) > 0 && (s.total_hours ?? 0) < 0.25 && !s.is_micro_shift_override;
+    // A shift clocked out within 10 minutes is not kept at all (migration 105);
+    // this only covers the rare short shift that was kept because it has an
+    // expense claim, whose pay stays at zero.
+    const isMicroShift = (s.total_hours ?? 0) > 0 && (s.total_hours ?? 0) < 0.17 && !s.is_micro_shift_override;
 
     const startDay = startObj.getDay();
     const endDay = endObj ? endObj.getDay() : startDay;
@@ -4933,6 +4896,8 @@ export default function App() {
       trailer: s.trailer_number || '',
       load_reference: s.load_reference || '',
       rate_breakdown: (s as any).rate_breakdown ?? null,
+      rest_started_at: s.rest_started_at ?? null,
+      rest_until: s.rest_until ?? null,
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [shifts, employeeRates]);
@@ -4947,24 +4912,33 @@ export default function App() {
   }, [employeeRates]);
 
   // Export CSV / Export Excel: one row per shift, previewed before download.
-  const openShiftExport = (format: 'csv' | 'xlsx') => {
+  const openShiftExport = async (format: 'csv' | 'xlsx') => {
     const filtered = getFilteredShifts();
     if (filtered.length === 0) {
       showToast('No shifts match the current filters.', 'error');
       return;
     }
+    const leave = await exportHolidays();
+    if (!leave) return;
+    const history = groupByDriver(shifts);
     const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB');
     const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     const rows: PreviewRow[] = [...filtered]
       .sort((a, b) => (a.driver_name || '').localeCompare(b.driver_name || '') || a.start_time.localeCompare(b.start_time))
       .map(s => {
-        const { rate, isFixedRate, noAmt, extrasAmt, extrasNote, deductionAmt, deductionReason, grossPay, agency, hasRateSnapshot, rateSnapshotTimestamp, isMicroShift } = getShiftFinancials(s);
+        const { rate, isFixedRate, noAmt, extrasAmt, extrasNote, deductionAmt, deductionReason, grossPay, agency, hasRateSnapshot, rateSnapshotTimestamp } = getShiftFinancials(s);
         return {
           name: s.driver_name || 'Driver',
           code: s.driver_code || '',
           agency,
           depot: s.depot_name || '',
           date: day(s.start_time),
+          offBefore: dateRuns(offBefore(s, history.get(s.driver_id) ?? [], leave.get(s.driver_id) ?? [])),
+          // A shift split over two pay weeks carries its rest on the second part.
+          ...(() => {
+            const rest = s.boundary_label?.includes('Part 1') ? undefined : restAfter(s, history.get(s.driver_id) ?? []);
+            return { restFrom: rest?.from ?? '', restPlanned: rest?.plannedUntil ?? '', restEnded: rest?.ended ?? '', restHours: rest?.hours ?? '', restEarly: rest?.early ? 'Yes' : '' };
+          })(),
           start: time(s.start_time),
           end: s.end_time ? (day(s.end_time) === day(s.start_time) ? time(s.end_time) : `${day(s.end_time)} ${time(s.end_time)}`) : 'Active',
           hours: Math.round((s.total_hours || 0) * 100) / 100,
@@ -4977,7 +4951,6 @@ export default function App() {
           bonusNote: extrasNote || '',
           deduction: deductionAmt,
           deductionReason: deductionReason || '',
-          ignored: isMicroShift ? 'Yes' : '',
           gross: Math.round(grossPay * 100) / 100,
         };
       });
@@ -4991,9 +4964,15 @@ export default function App() {
         { key: 'agency', label: 'Agency' },
         { key: 'depot', label: 'Depot' },
         { key: 'date', label: 'Date' },
+        { key: 'offBefore', label: 'Days Off Before This Shift' },
         { key: 'start', label: 'Clock In' },
         { key: 'end', label: 'Clock Out' },
         { key: 'hours', label: 'Hours Worked', kind: 'hours' },
+        { key: 'restFrom', label: 'Night Rest From' },
+        { key: 'restPlanned', label: 'Rest Planned Until' },
+        { key: 'restEnded', label: 'Rest Ended (Next Start)' },
+        { key: 'restHours', label: 'Rest Hours', kind: 'hours' },
+        { key: 'restEarly', label: 'Started Early' },
         { key: 'rate', label: 'Rate (£)', kind: 'money' },
         { key: 'rateType', label: 'Rate Type' },
         { key: 'rateLocked', label: 'Rate Locked' },
@@ -5003,7 +4982,6 @@ export default function App() {
         { key: 'bonusNote', label: 'Bonus Note' },
         { key: 'deduction', label: 'Deduction (£)', kind: 'money' },
         { key: 'deductionReason', label: 'Deduction Reason' },
-        { key: 'ignored', label: 'Ignored Test Shift' },
         { key: 'gross', label: 'Gross Pay (£)', kind: 'money' },
       ],
       rows,
@@ -5048,14 +5026,14 @@ export default function App() {
       for (let from = 0; ; from += 1000) {
         const { data, error } = await supabase!
           .from('gps_locations')
-          .select('latitude, longitude, speed, recorded_at')
+          .select('latitude, longitude, speed, accuracy, recorded_at')
           .eq('shift_id', shift.id)
           .order('recorded_at', { ascending: true })
           .range(from, from + 999);
         if (error) return;
         for (const r of data ?? []) {
           if (r.latitude == null || r.longitude == null) continue;
-          pings.push({ lat: Number(r.latitude), lng: Number(r.longitude), speed: r.speed == null ? null : Number(r.speed), t: toMs(r.recorded_at) });
+          pings.push({ lat: Number(r.latitude), lng: Number(r.longitude), speed: r.speed == null ? null : Number(r.speed), accuracy: r.accuracy == null ? null : Number(r.accuracy), t: toMs(r.recorded_at) });
         }
         if (!data || data.length < 1000) break;
       }
@@ -5065,13 +5043,13 @@ export default function App() {
       if ((shift as { start_lat?: number | null }).start_lat != null && (shift as { start_lng?: number | null }).start_lng != null && (pings.length === 0 || pings[0].t > startMs)) {
         pings.unshift({ lat: Number((shift as { start_lat?: number | null }).start_lat), lng: Number((shift as { start_lng?: number | null }).start_lng), speed: 0, t: startMs });
       }
-      const segs = buildJourney(pings, Date.now());
+      const segs = buildJourney(pings, Date.now(), { ...DEFAULT_JOURNEY_OPTIONS, stoppedMinutes: orgAlertSettings.idleAlertMinutes });
       const draw = () => {
         if (cancelled || mapRef.current !== map) return;
         if (!trailLayerRef.current) trailLayerRef.current = L.layerGroup().addTo(map);
         const layer = trailLayerRef.current;
         layer.clearLayers();
-        const all = drawJourney(layer, segs, { map }) as [number, number][];
+        const all = drawJourney(layer, segs, { map, alertMinutes: orgAlertSettings.idleAlertMinutes }) as [number, number][];
         if (trailFittedFor.current !== trailDriverId) {
           trailFittedFor.current = trailDriverId;
           if (all.length) map.fitBounds(L.latLngBounds(all).pad(0.2), { maxZoom: 15 });
@@ -5083,7 +5061,7 @@ export default function App() {
       if ((map as any)._animatingZoom) map.once('zoomend', draw); else draw();
     })();
     return () => { cancelled = true; };
-  }, [activeTab, liveSubTab, trailDriverId, trailLat, trailLng, shifts]);
+  }, [activeTab, liveSubTab, trailDriverId, trailLat, trailLng, shifts, orgAlertSettings.idleAlertMinutes]);
 
   // Leaving the live tab or the driver clocking out ends the trail.
   useEffect(() => {
@@ -5535,6 +5513,22 @@ export default function App() {
 
             <form onSubmit={handleSetNewPassword}>
               <div className="input-group">
+                <label className="input-label" htmlFor="account-phone">PHONE NUMBER (OPTIONAL)</label>
+                <div className="login-field">
+                  <span className="login-field-icon"><Phone size={16} /></span>
+                  <input
+                    id="account-phone"
+                    type="tel"
+                    className="login-input"
+                    placeholder="07…"
+                    autoComplete="tel"
+                    value={accountPhone}
+                    onChange={(e) => setAccountPhone(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="input-group">
                 <label className="input-label" htmlFor="new-password">NEW PASSWORD</label>
                 <div className="login-field">
                   <span className="login-field-icon"><Lock size={16} /></span>
@@ -5718,7 +5712,7 @@ export default function App() {
                 type="button"
                 className="login-forgot"
                 style={{ color: 'var(--charcoal-mid)', textDecoration: 'underline' }}
-                onClick={() => { setLegalModalDoc('privacy'); setLegalModalOpen(true); }}
+                onClick={() => setLegalModalOpen(true)}
               >
                 <FileText size={12} style={{ verticalAlign: '-2px', marginRight: '4px' }} />
                 Privacy Policy &amp; Terms of Service
@@ -5762,49 +5756,22 @@ export default function App() {
                 </button>
               </div>
 
-              <div style={{ display: 'flex', gap: '8px', padding: '14px 20px 0' }}>
-                <button
-                  type="button"
-                  className={`payroll-pill-btn ${legalModalDoc === 'privacy' ? 'payroll-pill-btn--active' : 'payroll-pill-btn--outline'}`}
-                  onClick={() => setLegalModalDoc('privacy')}
-                >
-                  Privacy Policy
-                </button>
-                <button
-                  type="button"
-                  className={`payroll-pill-btn ${legalModalDoc === 'terms' ? 'payroll-pill-btn--active' : 'payroll-pill-btn--outline'}`}
-                  onClick={() => setLegalModalDoc('terms')}
-                >
-                  Terms of Service
-                </button>
-                <button
-                  type="button"
-                  className={`payroll-pill-btn ${legalModalDoc === 'dpa' ? 'payroll-pill-btn--active' : 'payroll-pill-btn--outline'}`}
-                  onClick={() => setLegalModalDoc('dpa')}
-                >
-                  Data Processing Addendum
-                </button>
-                <button
-                  type="button"
-                  className={`payroll-pill-btn ${legalModalDoc === 'telematics' ? 'payroll-pill-btn--active' : 'payroll-pill-btn--outline'}`}
-                  onClick={() => setLegalModalDoc('telematics')}
-                >
-                  Telematics & GPS Policy
-                </button>
-              </div>
-
               <div style={{ padding: '20px', overflowY: 'auto' }}>
-                <h3 className="font-black text-primary" style={{ fontSize: '16px', margin: '0 0 16px' }}>
-                  {LEGAL_DOCUMENTS[legalModalDoc].title}
-                </h3>
-                {LEGAL_DOCUMENTS[legalModalDoc].sections.map((section, i) => (
-                  <div key={i} style={{ marginBottom: '20px' }}>
-                    <div className="font-bold text-primary" style={{ fontSize: '13px', marginBottom: '6px', whiteSpace: 'pre-line' }}>
-                      {section.heading}
-                    </div>
-                    <div className="text-secondary" style={{ fontSize: '13px', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
-                      {section.body}
-                    </div>
+                <p className="text-secondary" style={{ fontSize: '13px', lineHeight: 1.6, margin: '0 0 16px' }}>
+                  Our legal documents are kept up to date on the Tachyo website. Each opens in a new tab.
+                </p>
+                {LEGAL_LINKS.map((doc) => (
+                  <div key={doc.href} style={{ marginBottom: '14px' }}>
+                    <a
+                      href={doc.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-primary"
+                      style={{ fontSize: '13px', textDecoration: 'underline' }}
+                    >
+                      {doc.title}
+                    </a>
+                    <div className="text-secondary" style={{ fontSize: '12px', lineHeight: 1.5 }}>{doc.summary}</div>
                   </div>
                 ))}
               </div>
@@ -5818,7 +5785,7 @@ export default function App() {
   // Includes fuel/parking items still awaiting review — the Alert Panel
   // (Alert Monitors) is now the only place those get approved, so the
   // "needs attention" badge belongs on this nav item, not Analytics'.
-  const activeAlertsCount = alerts.filter(a => !a.acknowledged).length + gpsOfflineEvents.filter(e => !e.acknowledged).length + (hasFeature('fuel_audit') ? pendingFuelReceiptsCount : 0) + (hasFeature('payroll_rates') ? pendingParkingExpensesCount : 0) + walkaroundIssuesToday + holidayRequests.length + newAccessRequests.length + riskSignoffs.length + unroadworthyUse.length + pinResetRequests.length + deletionRequests.length;
+  const activeAlertsCount = alerts.filter(a => !a.acknowledged).length + gpsOfflineEvents.filter(e => !e.acknowledged).length + (hasFeature('fuel_audit') ? pendingFuelReceiptsCount : 0) + (hasFeature('payroll_rates') ? pendingParkingExpensesCount : 0) + walkaroundIssuesToday + holidayRequests.length + newAccessRequests.length + riskSignoffs.length + unroadworthyUse.length + deletionRequests.length;
   const pendingNightOutsCount = shifts.filter(s => s.night_out_status === 'pending').length;
 
   return (
@@ -6225,7 +6192,7 @@ export default function App() {
             </div>
 
             {liveSubTab === 'journey' ? (
-              <JourneyHistory embedded shifts={shifts} employees={employees} depots={depots} />
+              <JourneyHistory embedded shifts={shifts} employees={employees} depots={depots} alertMinutes={orgAlertSettings.idleAlertMinutes} />
             ) : (
             /* Map takes three quarters of the width, telemetry status the right quarter */
             <div className="live-split">
@@ -6344,7 +6311,6 @@ export default function App() {
                     ['walkaround', 'Walk-Around Checks', walkaroundAlertIssues.length],
                     ['unroadworthy_use', 'Not Roadworthy In Use', unroadworthyUse.length],
                     ['risk_signoffs', 'Unroadworthy Sign-Offs', riskSignoffs.length],
-                    ['pin_reset', 'PIN Reset Requests', pinResetRequests.length],
                     ['account_deletion', 'Account Deletion Requests', deletionRequests.length],
                     ['holiday_pending', 'Holiday Requests', holidayRequests.length],
                     ...(isPlatformAdmin ? [['access_requests', 'Access Requests', newAccessRequests.length] as const] : []),
@@ -6355,489 +6321,279 @@ export default function App() {
               />
             </div>
 
-            {/* Fuel Anomaly / Fuel Pending / Parking Pending — same card
-                shell as the SOS/Idle cards below, driving from data this
-                file already loads for Analytics rather than a new query.
-                Each card links out to its real review modal (Fuel Audit /
-                Parking Claims) instead of duplicating the approve/reject
-                actions here. */}
-            {(alertCategoryFilter === 'gps_offline' || alertCategoryFilter === 'fuel_anomaly' || alertCategoryFilter === 'fuel_pending' || alertCategoryFilter === 'parking_pending' || alertCategoryFilter === 'walkaround' || alertCategoryFilter === 'holiday_pending' || alertCategoryFilter === 'access_requests' || alertCategoryFilter === 'risk_signoffs' || alertCategoryFilter === 'unroadworthy_use' || alertCategoryFilter === 'pin_reset' || alertCategoryFilter === 'account_deletion') ? (() => {
-              const renderQueueAlertCards = (
-                items: { key: string; driverName?: string; subtitle?: string; dateStr: string; reasonText: string }[],
-                _emptyTitle: string,
-                _emptyDescription: string,
-                badgeLabel: string,
-                reviewLabel: string,
-                onReview: () => void,
-              ) => items.length === 0 ? (
-                <div className="glass-card">
-                  <NoData />
-                </div>
-              ) : (
-                <div className="flex flex-col" style={{ gap: '12px' }}>
-                  {items.map(item => (
-                    <div key={item.key} className="alert-card alert-card--idle">
-                      <div className="flex align-center justify-between mb-8">
-                        <span className="alert-badge-pill alert-badge-pill--idle">
-                          <AlertTriangle size={12} /> {badgeLabel}
-                        </span>
-                        <span className="font-mono tabular-nums text-xs text-muted">{item.dateStr}</span>
-                      </div>
-                      <div className="flex align-center mb-4" style={{ flexWrap: 'wrap' }}>
-                        <span className="font-semibold text-primary" style={{ fontSize: '13.5px' }}>{item.driverName || 'Unknown Driver'}</span>
-                        {item.subtitle && (
-                          <span className="font-mono font-bold text-secondary" style={{ fontSize: '12px', marginLeft: '8px', textTransform: 'uppercase' }}>{item.subtitle}</span>
-                        )}
-                      </div>
-                      <p className="text-xs text-secondary" style={{ margin: '0 0 10px' }}>{item.reasonText}</p>
-                      <button type="button" className="alert-ack-btn" onClick={onReview}>
-                        <ExternalLink size={13} /> {reviewLabel}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              );
+            {/* One list for every alert type, each as a row: icon, title, a line of
+                detail, how long ago, and its actions. The category dropdown above
+                filters it; "All Alerts" mixes them, most urgent first. Fuel and
+                parking rows open their review windows instead of duplicating the
+                approve/reject actions here. */}
+            {(() => {
+              const ageOf = (ts?: string | number | null) => {
+                if (ts == null || ts === '') return '';
+                const ms = typeof ts === 'number' ? ts : new Date(normalizeUtcIso(ts)).getTime();
+                if (!Number.isFinite(ms)) return '';
+                const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+                if (m < 2) return 'NOW';
+                if (m < 60) return `${m} MIN`;
+                const h = Math.floor(m / 60);
+                return h < 24 ? `${h} H` : `${Math.floor(h / 24)} D`;
+              };
+              const timeMs = (ts?: string | null) => (ts ? new Date(normalizeUtcIso(ts)).getTime() : Date.now());
+              const when = (ts: string) => new Date(ts).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+              const mapsHref = (lat: number | null | undefined, lng: number | null | undefined) =>
+                lat != null && lng != null ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : undefined;
+              const dot = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
 
-              if (alertCategoryFilter === 'gps_offline') {
-                const mins = (from: string, to: string | null) => Math.max(1, Math.round(((to ? new Date(to).getTime() : Date.now()) - new Date(from).getTime()) / 60000));
-                const lenLabel = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`);
-                const actionText: Record<GpsOfflineEvent['action_taken'], string> = {
-                  alert: 'Alert only. Time is still being paid.',
-                  time_frozen: 'Time frozen: the offline stretch is not paid.',
-                  clocked_out: 'Clocked out automatically at the last GPS ping.',
-                };
-                return gpsOfflineEvents.length === 0 ? (
-                  <div className="glass-card">
-                    <NoData />
-                  </div>
-                ) : (
-                  <div className="flex flex-col" style={{ gap: '12px' }}>
-                    {gpsOfflineEvents.map(ev => {
-                      const open = !ev.resolved_at;
-                      return (
-                        <div key={ev.id} className={`alert-card ${open ? 'alert-card--sos' : 'alert-card--idle'}`}>
-                          <div className="flex align-center justify-between mb-8">
-                            <span className={`alert-badge-pill ${open ? 'alert-badge-pill--sos' : 'alert-badge-pill--idle'}`}>
-                              <SatelliteDish size={12} /> {open ? 'GPS Tracking Off' : 'GPS Resumed'}
-                            </span>
-                            <span className="font-mono tabular-nums text-xs text-muted">
-                              {new Date(ev.started_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          </div>
-                          <div className="flex align-center mb-4" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                            <span className="font-semibold text-primary" style={{ fontSize: '13.5px' }}>{toTitleCase(ev.driver_name ?? '') || 'Unknown Driver'}</span>
-                            {ev.vehicle_number && <span className="font-mono font-bold text-secondary" style={{ fontSize: '12px', textTransform: 'uppercase' }}>{ev.vehicle_number}</span>}
-                          </div>
-                          <p className="text-xs text-secondary" style={{ margin: '0 0 6px' }}>
-                            {open
-                              ? `No GPS for ${lenLabel(mins(ev.started_at, null))}. The app was closed or removed from the background, or location was switched off.`
-                              : `No GPS for ${lenLabel(mins(ev.started_at, ev.resolved_at))}, tracking is back.`}
-                          </p>
-                          <p className="text-xs text-muted" style={{ margin: '0 0 10px' }}>{actionText[ev.action_taken]}</p>
-                          <div className="flex align-center" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                            {ev.last_lat != null && ev.last_lng != null && (
-                              <a href={`https://www.google.com/maps/search/?api=1&query=${ev.last_lat},${ev.last_lng}`} target="_blank" rel="noopener noreferrer" className="comp-edit-btn">
-                                <MapPin size={13} /> Last known position
-                              </a>
-                            )}
-                            {!ev.acknowledged && (
-                              <button type="button" className="alert-ack-btn" onClick={() => acknowledgeGpsOffline(ev.id)}>
-                                <CheckCircle2 size={13} /> Acknowledge
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
+              type Cat = 'sos' | 'idle' | 'gps_offline' | 'fuel_anomaly' | 'fuel_pending' | 'parking_pending' | 'walkaround' | 'unroadworthy_use' | 'risk_signoffs' | 'account_deletion' | 'holiday_pending' | 'access_requests';
+              const items: { key: string; cat: Cat; prio: number; time: number; idleMins?: number; props: AlertRowProps }[] = [];
+
+              // ── SOS and idle ──
+              alerts.forEach(al => {
+                const rawTs = al.is_sos ? al.created_at : al.started_at;
+                const ms = timeMs(rawTs);
+                const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
+                const name = al.driver_name ? toTitleCase(al.driver_name) : 'Unknown driver';
+                const done = al.acknowledged;
+                items.push({
+                  key: `al-${al.id}`, cat: al.is_sos ? 'sos' : 'idle', idleMins: mins, prio: done ? 9 : al.is_sos ? 0 : 3, time: ms,
+                  props: {
+                    tone: done ? 'grey' : 'red', muted: done, pulse: !done && al.is_sos,
+                    icon: al.is_sos ? <AlertOctagon /> : <Clock />,
+                    title: `${al.is_sos ? 'SOS — driver needs help' : `Idle ${mins} min — no movement on shift`}${done ? ' · acknowledged' : ''}`,
+                    subtitle: dot([name, al.driver_code, al.vehicle_number?.toUpperCase(), `${(al.latitude || 0).toFixed(4)}, ${(al.longitude || 0).toFixed(4)}`]),
+                    age: ageOf(ms),
+                    actions: [
+                      ...(!done ? [{ label: 'Acknowledge', onClick: () => acknowledgeAlert(al.id, al.is_sos) }] : []),
+                      { label: 'Open in Maps', icon: <MapPin />, href: mapsHref(al.latitude, al.longitude), variant: 'primary' as const },
+                    ],
+                    onDismiss: () => clearAlert(al.id, al.is_sos),
+                  },
+                });
+              });
+
+              // ── GPS tracking off ──
+              const gpsActionText: Record<GpsOfflineEvent['action_taken'], string> = {
+                alert: 'Alert only. Time is still being paid.',
+                time_frozen: 'Time frozen: the offline stretch is not paid.',
+                clocked_out: 'Clocked out automatically at the last GPS ping.',
+              };
+              gpsOfflineEvents.forEach(ev => {
+                const open = !ev.resolved_at;
+                const ms = timeMs(ev.started_at);
+                const end = ev.resolved_at ? timeMs(ev.resolved_at) : Date.now();
+                const m = Math.max(1, Math.round((end - ms) / 60000));
+                const len = m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
+                items.push({
+                  key: `gps-${ev.id}`, cat: 'gps_offline', prio: open && !ev.acknowledged ? 2 : 9, time: ms,
+                  props: {
+                    tone: open ? 'blue' : 'grey', muted: !open || ev.acknowledged,
+                    icon: <SatelliteDish />,
+                    title: open ? 'Tracking stopped — GPS offline' : 'GPS tracking resumed',
+                    subtitle: dot([toTitleCase(ev.driver_name ?? '') || 'Unknown driver', ev.vehicle_number?.toUpperCase(), open ? `no GPS for ${len}` : `was off for ${len}`, gpsActionText[ev.action_taken]]),
+                    age: ageOf(ms),
+                    actions: [
+                      ...(!ev.acknowledged ? [{ label: 'Acknowledge', onClick: () => acknowledgeGpsOffline(ev.id) }] : []),
+                      ...(mapsHref(ev.last_lat, ev.last_lng) ? [{ label: 'Open in Maps', icon: <MapPin />, href: mapsHref(ev.last_lat, ev.last_lng), variant: 'primary' as const }] : []),
+                    ],
+                  },
+                });
+              });
+
+              // ── Fuel and parking ──
+              if (hasFeature('fuel_audit')) {
+                fuelReceipts.filter(r => r.theft_flag).forEach(r => {
+                  items.push({
+                    key: `fa-${r.id}`, cat: 'fuel_anomaly', prio: 6, time: timeMs(r.created_at),
+                    props: {
+                      tone: 'amber', icon: <Fuel />,
+                      title: `Fuel anomaly${r.liters != null ? ` — ${r.liters.toFixed(0)} L` : ''}`,
+                      subtitle: dot([toTitleCase(r.driver_name ?? ''), r.vehicle_number?.toUpperCase(), r.theft_reason ?? 'Flagged as anomalous.']),
+                      age: ageOf(r.created_at),
+                      actions: [{ label: 'Review', onClick: () => setIsFuelReceiptsModalOpen(true), variant: 'primary' }],
+                    },
+                  });
+                });
+                fuelReceipts.filter(r => r.status === 'pending').forEach(r => {
+                  items.push({
+                    key: `fp-${r.id}`, cat: 'fuel_pending', prio: 7, time: timeMs(r.created_at),
+                    props: {
+                      tone: 'amber', icon: <Fuel />,
+                      title: 'Fuel receipt awaiting approval',
+                      subtitle: dot([toTitleCase(r.driver_name ?? ''), r.vehicle_number?.toUpperCase(), `${r.liters === null ? '—' : r.liters.toFixed(1)} L${r.total_cost != null ? ` · £${r.total_cost.toFixed(2)}` : ''}`]),
+                      age: ageOf(r.created_at),
+                      actions: [{ label: 'Review', onClick: () => setIsFuelReceiptsModalOpen(true), variant: 'primary' }],
+                    },
+                  });
+                });
               }
-              if (alertCategoryFilter === 'fuel_anomaly') {
-                return renderQueueAlertCards(
-                  fuelReceipts.filter(r => r.theft_flag).map(r => ({
-                    key: r.id,
-                    driverName: toTitleCase(r.driver_name ?? ''),
-                    subtitle: r.vehicle_number,
-                    dateStr: new Date(r.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
-                    reasonText: r.theft_reason ?? 'Flagged as anomalous.',
-                  })),
-                  'No Fuel Anomalies',
-                  "Every fuel log's MPG is within normal range for its vehicle.",
-                  'Fuel Anomaly',
-                  'Review in Fuel Audit',
-                  () => setIsFuelReceiptsModalOpen(true),
-                );
+              if (hasFeature('payroll_rates')) {
+                parkingExpenses.filter(r => r.status === 'pending').forEach(r => {
+                  items.push({
+                    key: `pk-${r.id}`, cat: 'parking_pending', prio: 7, time: timeMs(r.parking_date),
+                    props: {
+                      tone: 'amber', icon: <ParkingCircle />,
+                      title: 'Parking claim awaiting approval',
+                      subtitle: dot([toTitleCase(r.driver_name ?? ''), r.location, `£${r.amount.toFixed(2)}`, 'added to payroll once approved']),
+                      age: ageOf(r.parking_date),
+                      actions: [{ label: 'Review', onClick: () => setIsParkingExpensesModalOpen(true), variant: 'primary' }],
+                    },
+                  });
+                });
               }
-              if (alertCategoryFilter === 'fuel_pending') {
-                return renderQueueAlertCards(
-                  fuelReceipts.filter(r => r.status === 'pending').map(r => ({
-                    key: r.id,
-                    driverName: toTitleCase(r.driver_name ?? ''),
-                    subtitle: r.vehicle_number,
-                    dateStr: new Date(r.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
-                    reasonText: `${r.liters === null ? '—' : r.liters.toFixed(1)} L${r.total_cost != null ? ` · £${r.total_cost.toFixed(2)}` : ''} — awaiting approval.`,
-                  })),
-                  'No Fuel Receipts Pending',
-                  'Every submitted fuel receipt has been reviewed.',
-                  'Awaiting Review',
-                  'Review in Fuel Audit',
-                  () => setIsFuelReceiptsModalOpen(true),
-                );
-              }
-              if (alertCategoryFilter === 'account_deletion') {
-                return deletionRequests.length === 0 ? (
-                  <div className="glass-card">
-                    <NoData />
-                  </div>
-                ) : (
-                  <div className="flex flex-col" style={{ gap: '12px' }}>
-                    {deletionRequests.map(r => (
-                      <div key={r.id} className="alert-card alert-card--sos">
-                        <div className="flex align-center justify-between mb-8">
-                          <span className="alert-badge-pill alert-badge-pill--sos"><Trash2 size={12} /> Account Deletion Requested</span>
-                          <span className="font-mono tabular-nums text-xs text-muted">
-                            {new Date(r.requested_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <div className="flex align-center mb-4" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                          <span className="font-semibold text-primary" style={{ fontSize: '13.5px' }}>{toTitleCase(r.driver_name ?? '') || 'Unknown Employee'}</span>
-                          <span className="font-mono font-bold text-secondary" style={{ fontSize: '12px' }}>{r.driver_ref ?? ''}</span>
-                          <span className="text-xs text-muted">sent from the {r.source === 'login' ? 'login screen (signed out)' : 'app settings'}</span>
-                        </div>
-                        {r.reason && <p className="text-xs text-secondary" style={{ margin: '0 0 8px', overflowWrap: 'anywhere' }}>“{r.reason}”</p>}
-                        <p className="text-xs text-secondary" style={{ margin: '0 0 10px' }}>
+
+              // ── Walk-around checks ──
+              const checkLabel = (type: string) => (type === 'start_of_shift' ? 'start-of-shift check' : 'end-of-shift inspection');
+              walkaroundAlertIssues.forEach(issue => {
+                items.push({
+                  key: `wa-${issue.key}`, cat: 'walkaround', prio: 5, time: timeMs(issue.at),
+                  props: {
+                    tone: 'amber', icon: <ClipboardList />,
+                    title: issue.kind === 'defects' ? 'Walk-around check — defects reported' : issue.kind === 'rushed' ? 'Walk-around check rushed' : 'Walk-around check not completed',
+                    subtitle: dot([
+                      toTitleCase(issue.shift.driver_name ?? ''), issue.shift.vehicle_number?.toUpperCase(),
+                      issue.kind === 'defects'
+                        ? `${checkLabel(issue.checkType)}${issue.defectNote ? `: "${issue.defectNote}"` : ''}`
+                        : issue.kind === 'rushed'
+                        ? `${checkLabel(issue.checkType)} took ${formatCheckDuration(issue.durationSeconds)}, under the ${orgAlertSettings.walkaroundCheckTargetMinutes}-minute target`
+                        : `no ${checkLabel(issue.checkType)} was submitted`,
+                    ]),
+                    age: ageOf(issue.at),
+                    actions: [{ label: 'Open checks', onClick: () => setActiveTab('walkaround-history'), variant: 'primary' }],
+                  },
+                });
+              });
+
+              // ── Not roadworthy: on the road, and driver sign-offs ──
+              unroadworthyUse.forEach(u => {
+                const so = unitSignoffs.find(x => x.shift_id === u.shiftId && x.number === u.unit.toUpperCase());
+                items.push({
+                  key: `ur-${u.shiftId}-${u.kind}`, cat: 'unroadworthy_use', prio: 1, time: timeMs(u.since),
+                  props: {
+                    tone: 'red', icon: <AlertTriangle />,
+                    title: `${u.kind} in use — ${u.issues.join(', ')}`,
+                    subtitle: dot([toTitleCase(u.driverName), u.unit.toUpperCase(), `on shift since ${when(u.since)}`]),
+                    age: ageOf(u.since),
+                    actions: [{ label: 'Vehicle', icon: <Truck />, onClick: () => openFleetUnit(u.unit), variant: 'primary' }],
+                    detail: so ? (
+                      <div className="flex align-center" style={{ gap: '12px', flexWrap: 'wrap' }}>
+                        <img alt={`Signature of ${so.signer_name}`} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(so.signature_svg)}`} style={{ width: '150px', height: '58px', objectFit: 'contain', background: '#fff', border: '1px solid var(--border-color)', borderRadius: '8px' }} />
+                        <span>Signed by <strong className="text-primary">{so.signer_name}</strong>, {when(so.acknowledged_at)}</span>
+                      </div>
+                    ) : 'No signed acceptance on record for this shift.',
+                  },
+                });
+              });
+              const signoffContext: Record<string, string> = { coupling: 'when coupling', walkaround: 'during a walk-around check' };
+              riskSignoffs.forEach(r => {
+                items.push({
+                  key: `rs-${r.id}`, cat: 'risk_signoffs', prio: 4, time: timeMs(r.acknowledged_at),
+                  props: {
+                    tone: 'red', icon: <AlertOctagon />,
+                    title: `Not roadworthy — driver signed${r.vehicle_number ? ` (${r.vehicle_number.toUpperCase()})` : ''}`,
+                    subtitle: dot([toTitleCase(r.driver_name ?? '') || 'Unknown employee', r.issues.join(' · ')]),
+                    age: ageOf(r.acknowledged_at),
+                    actions: [
+                      { label: 'Mark reviewed', onClick: () => markRiskSignoffReviewed(r.id) },
+                      ...(r.vehicle_number ? [{ label: 'Vehicle', icon: <Truck />, onClick: () => openFleetUnit(r.vehicle_number!), variant: 'primary' as const }] : []),
+                    ],
+                    detail: (
+                      <div className="flex align-center" style={{ gap: '14px', flexWrap: 'wrap' }}>
+                        <img alt={`Signature of ${r.signer_name}`} src={`data:image/svg+xml;utf8,${encodeURIComponent(r.signature_svg)}`} style={{ width: '170px', height: '66px', objectFit: 'contain', background: '#fff', border: '1px solid var(--border-color)', borderRadius: '8px' }} />
+                        <span>Signed by <strong className="text-primary">{r.signer_name}</strong> {signoffContext[r.context] ?? ''}, accepting responsibility for taking it on the road.</span>
+                      </div>
+                    ),
+                  },
+                });
+              });
+
+              // ── Requests from people: account deletion, holiday, access ──
+              deletionRequests.forEach(r => {
+                items.push({
+                  key: `del-${r.id}`, cat: 'account_deletion', prio: 6, time: timeMs(r.requested_at),
+                  props: {
+                    tone: 'red', icon: <Trash2 />,
+                    title: 'Account deletion requested',
+                    subtitle: dot([toTitleCase(r.driver_name ?? '') || 'Unknown employee', r.driver_ref, `sent from the ${r.source === 'login' ? 'login screen (signed out)' : 'app settings'}`]),
+                    age: ageOf(r.requested_at),
+                    actions: [
+                      { label: 'Dismiss', disabled: deletingRequestId === r.id, onClick: () => dismissAccountDeletion(r.id) },
+                      { label: deletingRequestId === r.id ? 'Deleting…' : 'Delete all their data', icon: <Trash2 />, disabled: deletingRequestId === r.id, onClick: () => confirmAccountDeletion(r), variant: 'primary' },
+                    ],
+                    detail: (
+                      <>
+                        {r.reason && <p style={{ margin: '0 0 6px', overflowWrap: 'anywhere' }}>“{r.reason}”</p>}
+                        <p style={{ margin: 0 }}>
                           Deleting removes this employee&apos;s shifts, locations, checks, reports, receipts, holidays, rota and sign-in for good.
                           {r.source === 'login' ? ' This was sent without signing in, so confirm with the employee before you delete.' : ''}
                         </p>
-                        <div className="flex" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                          <button type="button" className="alert-ack-btn" disabled={deletingRequestId === r.id} onClick={() => confirmAccountDeletion(r)}>
-                            <Trash2 size={13} /> {deletingRequestId === r.id ? 'Deleting…' : 'Delete all their data'}
-                          </button>
-                          <button type="button" className="alert-dismiss-btn" disabled={deletingRequestId === r.id} onClick={() => dismissAccountDeletion(r.id)}>Dismiss</button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                );
-              }
-              if (alertCategoryFilter === 'pin_reset') {
-                return pinResetRequests.length === 0 ? (
-                  <div className="glass-card">
-                    <NoData />
-                  </div>
-                ) : (
-                  <div className="flex flex-col" style={{ gap: '12px' }}>
-                    {pinResetRequests.map(r => (
-                      <div key={r.id} className="alert-card alert-card--idle">
-                        <div className="flex align-center justify-between mb-8">
-                          <span className="alert-badge-pill alert-badge-pill--idle"><KeyRound size={12} /> PIN Reset Requested</span>
-                          <span className="font-mono tabular-nums text-xs text-muted">
-                            {new Date(r.requested_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <div className="flex align-center mb-4" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                          <span className="font-semibold text-primary" style={{ fontSize: '13.5px' }}>{toTitleCase(r.driver_name ?? '') || 'Unknown Employee'}</span>
-                          <span className="font-mono font-bold text-secondary" style={{ fontSize: '12px' }}>{r.driver_code ?? ''}</span>
-                        </div>
-                        <p className="text-xs text-secondary" style={{ margin: '0 0 10px' }}>Issue a new activation code and pass it on so they can set a new PIN.</p>
-                        <button type="button" className="alert-ack-btn" onClick={() => issuePinResetFromRequest(r.driver_id, r.driver_code ?? '', r.driver_name ?? 'Driver')}>
-                          <KeyRound size={13} /> Issue activation code
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                );
-              }
-              if (alertCategoryFilter === 'unroadworthy_use') {
-                return unroadworthyUse.length === 0 ? (
-                  <div className="glass-card">
-                    <NoData />
-                  </div>
-                ) : (
-                  <div className="flex flex-col" style={{ gap: '12px' }}>
-                    {unroadworthyUse.map(u => (
-                      <div key={`${u.shiftId}-${u.kind}`} className="alert-card alert-card--sos">
-                        <div className="flex align-center justify-between mb-8">
-                          <span className="alert-badge-pill alert-badge-pill--sos">
-                            <AlertOctagon size={12} /> {u.kind} Not Roadworthy — On The Road
-                          </span>
-                          <span className="font-mono tabular-nums text-xs text-muted">
-                            on shift since {new Date(u.since).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <div className="flex align-center mb-4" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                          <span className="font-semibold text-primary" style={{ fontSize: '13.5px' }}>{toTitleCase(u.driverName)}</span>
-                          <span className="font-mono font-bold text-secondary" style={{ fontSize: '12px', textTransform: 'uppercase' }}>{u.unit}</span>
-                        </div>
-                        <p className="text-xs font-bold" style={{ margin: 0, color: 'var(--brand-red)' }}>{u.issues.join(' · ')}</p>
-                        {(() => {
-                          const so = unitSignoffs.find(x => x.shift_id === u.shiftId && x.number === u.unit.toUpperCase());
-                          return so ? (
-                            <div className="flex align-center" style={{ gap: '12px', marginTop: '10px', flexWrap: 'wrap' }}>
-                              <img alt={`Signature of ${so.signer_name}`} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(so.signature_svg)}`} style={{ width: '170px', height: '66px', objectFit: 'contain', background: '#fff', border: '1px solid var(--border-color)', borderRadius: '8px' }} />
-                              <p className="text-xs text-secondary m-0">Signed by <strong className="text-primary">{so.signer_name}</strong><br />{new Date(so.acknowledged_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
-                            </div>
-                          ) : (
-                            <p className="text-xs text-muted" style={{ margin: '8px 0 0' }}>No signed acceptance on record for this shift.</p>
-                          );
-                        })()}
-                        <button type="button" className="comp-edit-btn" style={{ marginTop: '10px' }} onClick={() => openFleetUnit(u.unit)}>Open {u.unit} in Fleet Roadworthiness</button>
-                      </div>
-                    ))}
-                  </div>
-                );
-              }
-              if (alertCategoryFilter === 'risk_signoffs') {
-                const contextLabel: Record<string, string> = { coupling: 'when coupling', walkaround: 'during a walk-around check' };
-                return riskSignoffs.length === 0 ? (
-                  <div className="glass-card">
-                    <NoData />
-                  </div>
-                ) : (
-                  <div className="flex flex-col" style={{ gap: '12px' }}>
-                    {riskSignoffs.map(r => (
-                      <div key={r.id} className="alert-card alert-card--sos">
-                        <div className="flex align-center justify-between mb-8">
-                          <span className="alert-badge-pill alert-badge-pill--sos">
-                            <AlertOctagon size={12} /> Not Roadworthy — Driver Signed
-                          </span>
-                          <span className="font-mono tabular-nums text-xs text-muted">
-                            {new Date(r.acknowledged_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <div className="flex align-center mb-4" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                          <span className="font-semibold text-primary" style={{ fontSize: '13.5px' }}>{toTitleCase(r.driver_name ?? '') || 'Unknown Employee'}</span>
-                          <span className="font-mono font-bold text-secondary" style={{ fontSize: '12px', textTransform: 'uppercase' }}>{r.vehicle_number ?? ''}</span>
-                        </div>
-                        <p className="text-xs font-bold" style={{ margin: '0 0 8px', color: 'var(--brand-red)' }}>{r.issues.join(' · ')}</p>
-                        <div className="flex align-center" style={{ gap: '14px', flexWrap: 'wrap', marginBottom: '10px' }}>
-                          <img
-                            alt={`Signature of ${r.signer_name}`}
-                            src={`data:image/svg+xml;utf8,${encodeURIComponent(r.signature_svg)}`}
-                            style={{ width: '200px', height: '80px', objectFit: 'contain', background: '#fff', border: '1px solid var(--border-color)', borderRadius: '8px' }}
-                          />
-                          <p className="text-xs text-secondary m-0">
-                            Signed by <strong className="text-primary">{r.signer_name}</strong> {contextLabel[r.context] ?? ''},<br />accepting responsibility for taking it on the road.
-                          </p>
-                        </div>
-                        <button type="button" className="alert-ack-btn" onClick={() => markRiskSignoffReviewed(r.id)}>
-                          <CheckCircle2 size={13} /> Mark reviewed
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                );
-              }
-              if (alertCategoryFilter === 'holiday_pending') {
-                const leaveLabel: Record<string, string> = { annual: 'Annual leave', unpaid: 'Unpaid leave', other: 'Other leave' };
-                const dayCount = (start: string, end: string) =>
-                  Math.round((new Date(end).getTime() - new Date(start).getTime()) / 86_400_000) + 1;
-                const shortDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' });
-                return holidayRequests.length === 0 ? (
-                  <div className="glass-card">
-                    <NoData />
-                  </div>
-                ) : (
-                  <div className="flex flex-col" style={{ gap: '12px' }}>
-                    {holidayRequests.map(h => {
-                      const days = dayCount(h.start_date, h.end_date);
-                      const busy = reviewingHolidayId === h.id;
-                      const declining = decliningHolidayId === h.id;
-                      return (
-                        <div key={h.id} className="alert-card alert-card--idle">
-                          <div className="flex align-center justify-between mb-8">
-                            <span className="alert-badge-pill alert-badge-pill--idle">
-                              <CalendarDays size={12} /> Holiday Request
-                            </span>
-                            <span className="font-mono tabular-nums text-xs text-muted">
-                              Sent {new Date(h.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
-                            </span>
-                          </div>
-                          <div className="flex align-center mb-4" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                            <span className="font-semibold text-primary" style={{ fontSize: '13.5px' }}>{toTitleCase(h.driver_name ?? '') || 'Unknown Employee'}</span>
-                            <span className="font-mono font-bold text-secondary" style={{ fontSize: '12px' }}>
-                              {shortDate(h.start_date)}{h.end_date !== h.start_date ? ` – ${shortDate(h.end_date)}` : ''}
-                            </span>
-                          </div>
-                          <p className="text-xs text-secondary" style={{ margin: '0 0 10px' }}>
-                            {leaveLabel[h.leave_type] ?? 'Leave'} · {days} day{days === 1 ? '' : 's'}{h.note ? ` — “${h.note}”` : ''}
-                          </p>
-                          {declining ? (
-                            <div className="flex align-center" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                              <input
-                                type="text"
-                                className="input-field"
-                                style={{ flex: '1 1 220px', padding: '7px 10px', fontSize: '12.5px' }}
-                                placeholder="Reason (optional) — the employee sees this"
-                                value={holidayDeclineNote}
-                                onChange={e => setHolidayDeclineNote(e.target.value)}
-                                autoFocus
-                              />
-                              <button type="button" className="alert-ack-btn" disabled={busy} onClick={() => reviewHolidayRequest(h.id, 'declined', holidayDeclineNote)}>
-                                <CircleX size={13} /> {busy ? 'Declining…' : 'Confirm decline'}
-                              </button>
-                              <button type="button" className="alert-dismiss-btn" disabled={busy} onClick={() => { setDecliningHolidayId(null); setHolidayDeclineNote(''); }}>
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex align-center" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                              <button type="button" className="alert-ack-btn" disabled={busy} onClick={() => reviewHolidayRequest(h.id, 'approved')}>
-                                <CheckCircle2 size={13} /> {busy ? 'Approving…' : 'Approve'}
-                              </button>
-                              <button type="button" className="alert-dismiss-btn" disabled={busy} onClick={() => { setDecliningHolidayId(h.id); setHolidayDeclineNote(''); }}>
-                                <CircleX size={12} /> Decline
-                              </button>
-                              <button type="button" className="comp-edit-btn" onClick={() => setActiveTab('holidays')}>
-                                <CalendarDays size={13} /> View calendar
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              }
-              if (alertCategoryFilter === 'access_requests') {
-                return renderQueueAlertCards(
-                  newAccessRequests.map(r => ({
-                    key: r.id,
-                    driverName: r.company_name,
-                    subtitle: r.fleet_size ? `${r.fleet_size} vehicles` : undefined,
-                    dateStr: new Date(r.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
-                    reasonText: `${r.contact_name} asked for access from the ${r.source === 'website' ? 'website' : 'admin login page'}. No account exists yet.`,
-                  })),
-                  'No New Access Requests',
-                  'Interest buyers from the website and login page will appear here.',
-                  'Interest Buyer',
-                  'Open Accounts',
-                  () => setActiveTab('accounts'),
-                );
-              }
-              if (alertCategoryFilter === 'walkaround') {
-                const checkLabel = (type: string) => (type === 'start_of_shift' ? 'start-of-shift check' : 'end-of-shift inspection');
-                return renderQueueAlertCards(
-                  walkaroundAlertIssues.map(issue => ({
-                    key: issue.key,
-                    driverName: toTitleCase(issue.shift.driver_name ?? ''),
-                    subtitle: issue.shift.vehicle_number ?? undefined,
-                    dateStr: new Date(issue.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
-                    reasonText: issue.kind === 'defects'
-                      ? `Defects reported on the ${checkLabel(issue.checkType)}${issue.defectNote ? `: "${issue.defectNote}"` : '.'}`
-                      : issue.kind === 'rushed'
-                      ? `${checkLabel(issue.checkType)[0].toUpperCase()}${checkLabel(issue.checkType).slice(1)} took ${formatCheckDuration(issue.durationSeconds)} — under the ${orgAlertSettings.walkaroundCheckTargetMinutes}-minute target.`
-                      : `Skipped the ${checkLabel(issue.checkType)} — no check was submitted for this shift.`,
-                  })),
-                  'No Walk-Around Issues',
-                  `Every driver and mechanic completed their checks in the last 7 days, within the ${orgAlertSettings.walkaroundCheckTargetMinutes}-minute target and with no defects reported.`,
-                  'Walk-Around',
-                  'Open Walk-Around Checks',
-                  () => setActiveTab('walkaround-history'),
-                );
-              }
-              return renderQueueAlertCards(
-                parkingExpenses.filter(r => r.status === 'pending').map(r => ({
-                  key: r.id,
-                  driverName: toTitleCase(r.driver_name ?? ''),
-                  subtitle: r.location ?? undefined,
-                  dateStr: new Date(r.parking_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
-                  reasonText: `£${r.amount.toFixed(2)} — awaiting approval before it's added to payroll.`,
-                })),
-                'No Parking Claims Pending',
-                'Every submitted overnight parking claim has been reviewed.',
-                'Awaiting Review',
-                'Review Claims',
-                () => setIsParkingExpensesModalOpen(true),
-              );
-            })() : (() => {
-              const diffMinsFor = (alert: IdleAlert) => {
-                const rawTs = alert.is_sos ? alert.created_at : alert.started_at;
-                const ms = rawTs ? new Date(normalizeUtcIso(rawTs)).getTime() : Date.now();
-                return Math.max(1, Math.round((Date.now() - ms) / 60000));
-              };
-
-              const categoryFiltered = alerts.filter(a => {
-                if (alertCategoryFilter === 'sos') return a.is_sos;
-                if (alertCategoryFilter === 'idle50') return !a.is_sos && diffMinsFor(a) > 50;
-                return true;
+                      </>
+                    ),
+                  },
+                });
               });
-
-              // Unacknowledged first, SOS before idle within that — that's
-              // the order that actually needs eyes on it.
-              const sortedAlerts = [...categoryFiltered].sort((a, b) => {
-                if (Number(a.acknowledged) !== Number(b.acknowledged)) return Number(a.acknowledged) - Number(b.acknowledged);
-                if (Boolean(a.is_sos) !== Boolean(b.is_sos)) return a.is_sos ? -1 : 1;
-                return 0;
+              const leaveLabel: Record<string, string> = { annual: 'Annual leave', unpaid: 'Unpaid leave', other: 'Other leave' };
+              const shortDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' });
+              holidayRequests.forEach(h => {
+                const days = Math.round((new Date(h.end_date).getTime() - new Date(h.start_date).getTime()) / 86_400_000) + 1;
+                const busy = reviewingHolidayId === h.id;
+                const declining = decliningHolidayId === h.id;
+                items.push({
+                  key: `hol-${h.id}`, cat: 'holiday_pending', prio: 7, time: timeMs(h.created_at),
+                  props: {
+                    tone: 'amber', icon: <CalendarDays />,
+                    title: `Holiday request — ${shortDate(h.start_date)}${h.end_date !== h.start_date ? ` – ${shortDate(h.end_date)}` : ''}`,
+                    subtitle: dot([toTitleCase(h.driver_name ?? '') || 'Unknown employee', leaveLabel[h.leave_type] ?? 'Leave', `${days} day${days === 1 ? '' : 's'}`, h.note ? `“${h.note}”` : null]),
+                    age: ageOf(h.created_at),
+                    actions: declining
+                      ? [
+                          { label: 'Cancel', disabled: busy, onClick: () => { setDecliningHolidayId(null); setHolidayDeclineNote(''); } },
+                          { label: busy ? 'Declining…' : 'Confirm decline', icon: <CircleX />, disabled: busy, onClick: () => reviewHolidayRequest(h.id, 'declined', holidayDeclineNote), variant: 'primary' },
+                        ]
+                      : [
+                          { label: 'View calendar', onClick: () => setActiveTab('holidays'), variant: 'ghost' },
+                          { label: 'Decline', disabled: busy, onClick: () => { setDecliningHolidayId(h.id); setHolidayDeclineNote(''); } },
+                          { label: busy ? 'Approving…' : 'Approve', icon: <CheckCircle2 />, disabled: busy, onClick: () => reviewHolidayRequest(h.id, 'approved'), variant: 'primary' },
+                        ],
+                    detail: declining ? (
+                      <input
+                        type="text"
+                        className="input-field"
+                        style={{ width: '100%', padding: '7px 10px', fontSize: '12.5px' }}
+                        placeholder="Reason (optional) — the employee sees this"
+                        value={holidayDeclineNote}
+                        onChange={e => setHolidayDeclineNote(e.target.value)}
+                        autoFocus
+                      />
+                    ) : undefined,
+                  },
+                });
               });
+              if (isPlatformAdmin) {
+                newAccessRequests.forEach(r => {
+                  items.push({
+                    key: `acc-${r.id}`, cat: 'access_requests', prio: 7, time: timeMs(r.created_at),
+                    props: {
+                      tone: 'blue', icon: <Inbox />,
+                      title: `Access request — ${r.company_name}`,
+                      subtitle: dot([r.contact_name, r.fleet_size ? `${r.fleet_size} vehicles` : null, `from the ${r.source === 'website' ? 'website' : 'admin login page'}; no account exists yet`]),
+                      age: ageOf(r.created_at),
+                      actions: [{ label: 'Open Accounts', onClick: () => setActiveTab('accounts'), variant: 'primary' }],
+                    },
+                  });
+                });
+              }
 
-              const renderAlertCard = (alert: IdleAlert) => {
-                const diffMins = diffMinsFor(alert);
-                const rawTs = alert.is_sos ? alert.created_at : alert.started_at;
-                const relativeTime = rawTs ? formatRelativeAlertTime(rawTs) : '--';
-                const cardKind: 'sos' | 'idle' | 'resolved' = alert.acknowledged ? 'resolved' : alert.is_sos ? 'sos' : 'idle';
+              const shown = items
+                .filter(i => alertCategoryFilter === 'all'
+                  || (alertCategoryFilter === 'idle50' ? i.cat === 'idle' && (i.idleMins ?? 0) > 50 : i.cat === alertCategoryFilter))
+                .sort((x, y) => x.prio - y.prio || y.time - x.time);
 
-                return (
-                  <div key={alert.id} className={`alert-card alert-card--${cardKind} ${cardKind === 'sos' ? 'alert-pulse-card' : ''}`}>
-                    <div className="flex align-center justify-between mb-8">
-                      <span className={`alert-badge-pill alert-badge-pill--${cardKind}`}>
-                        {cardKind === 'resolved' ? <CheckCircle2 size={12} /> : alert.is_sos ? <AlertOctagon size={12} /> : <Clock size={12} />}
-                        {alert.is_sos ? 'Emergency SOS' : 'Idle Alert'}
-                        {alert.acknowledged && ' · Acknowledged'}
-                      </span>
-                      <span className="font-mono tabular-nums text-xs text-muted">{relativeTime}</span>
-                    </div>
-
-                    <div className="flex align-center mb-4" style={{ flexWrap: 'wrap' }}>
-                      <span className="font-semibold text-primary" style={{ fontSize: '13.5px' }}>
-                        {alert.driver_name ? toTitleCase(alert.driver_name) : 'Unknown Driver'}
-                      </span>
-                      {alert.vehicle_number && (
-                        <span className="font-mono font-bold text-secondary" style={{ fontSize: '12px', marginLeft: '8px', textTransform: 'uppercase' }}>
-                          {alert.vehicle_number}
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="text-xs text-secondary" style={{ margin: '0 0 6px' }}>
-                      {alert.is_sos
-                        ? 'Vehicle breakdown or employee emergency reported.'
-                        : `Stationary stop duration threshold exceeded — idle for ${diffMins}m.`}
-                    </p>
-
-                    <p className="font-mono text-xs text-muted" style={{ margin: '0 0 10px' }}>
-                      GPS: {(alert.latitude || 0).toFixed(6)}, {(alert.longitude || 0).toFixed(6)}
-                    </p>
-
-                    <div className="flex align-center" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                      <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${alert.latitude},${alert.longitude}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="comp-edit-btn"
-                      >
-                        <MapPin size={13} /> Open in Maps
-                      </a>
-                      {!alert.acknowledged && (
-                        <button type="button" className="alert-ack-btn" onClick={() => acknowledgeAlert(alert.id, alert.is_sos)}>
-                          <CheckCircle2 size={13} /> Acknowledge
-                        </button>
-                      )}
-                      <button type="button" className="alert-dismiss-btn" onClick={() => clearAlert(alert.id, alert.is_sos)}>
-                        <Trash2 size={12} /> Dismiss
-                      </button>
-                    </div>
-                  </div>
-                );
-              };
-
-              return sortedAlerts.length === 0 ? (
+              return shown.length === 0 ? (
                 <div className="glass-card">
                   <NoData />
                 </div>
               ) : (
-                <div className="flex flex-col" style={{ gap: '12px' }}>
-                  {sortedAlerts.map(renderAlertCard)}
+                <div className="flex flex-col" style={{ gap: '10px' }}>
+                  {shown.map(i => <AlertRow key={i.key} {...i.props} />)}
                 </div>
               );
             })()}
@@ -6926,6 +6682,19 @@ export default function App() {
                           />
                         </div>
                       </div>
+                      <div className="input-group" style={{ gridColumn: '1 / -1' }}>
+                        <span className="input-label">E-MAIL (APP SIGN-IN)</span>
+                        <div className="login-field">
+                          <span className="login-field-icon"><Mail size={15} /></span>
+                          <input
+                            type="email"
+                            className="login-input"
+                            placeholder="john.jones@company.co.uk"
+                            value={newEmployeeEmail}
+                            onChange={(e) => setNewEmployeeEmail(e.target.value)}
+                          />
+                        </div>
+                      </div>
                       <div className="input-group">
                         <span className="input-label">ROLE</span>
                         <select
@@ -6939,14 +6708,10 @@ export default function App() {
                           <option value="logistics">Dispatcher / Logistics</option>
                         </select>
                       </div>
-                      {/* Migration 065: PINs are never set by admins. On
-                          save, an activation code is issued and shown
-                          once; the driver enters it in the app and
-                          picks their own PIN. */}
                       <div className="input-group" style={{ background: 'var(--card-bg-hover)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px 12px' }}>
                         <span className="input-label" style={{ margin: 0 }}>APP ACCESS</span>
                         <p className="text-xs text-secondary m-0 mt-4">
-                          The employee sets their own PIN. Save this form and we'll show a one-time <strong className="text-primary">activation code</strong> to pass on to them.
+                          No PIN or company code. The employee types their e-mail in the Tachyo app and we send them a <strong className="text-primary">sign-in code</strong>.
                         </p>
                       </div>
                     </div>
@@ -6988,6 +6753,8 @@ export default function App() {
                         />
                       </div>
                     </div>
+
+                    {userRole === 'payroll_admin' && <DriverDetailsFields value={newDetails} onChange={setNewDetails} />}
 
                     {crudError && (
                       <div className="text-error text-sm font-semibold mb-16">
@@ -7040,7 +6807,24 @@ export default function App() {
               <div style={{ flex: 1, maxWidth: '440px' }}>
                 <TableFilter groups={[]} className="fg--block" search={{ value: employeeSearch, onChange: setEmployeeSearch, placeholder: 'Search name, driver ID, phone, role…' }} />
               </div>
+              {userRole === 'payroll_admin' && !isMockMode && (
+                <button type="button" className="payroll-pill-btn" style={{ marginLeft: 'auto' }} onClick={() => setEmployeeView(v => (v === 'list' ? 'database' : 'list'))}>
+                  <FileSpreadsheet size={13} /> {employeeView === 'list' ? 'Full database' : 'Employee list'}
+                </button>
+              )}
             </div>
+
+            {employeeView === 'database' && userRole === 'payroll_admin' && !isMockMode && currentOrgId ? (
+              <DriverDatabaseTable
+                organizationId={currentOrgId}
+                employees={employees.filter(e => {
+                  const q = employeeSearch.trim().toLowerCase();
+                  return !q || `${e.full_name} ${e.driver_id} ${e.phone ?? ''} ${e.email ?? ''} ${e.profession ?? 'driver'} ${e.is_active ? 'active' : 'inactive'}`.toLowerCase().includes(q);
+                })}
+                version={detailsVersion}
+                onEdit={openEditEmployeeModal}
+              />
+            ) : (<>
 
              {/* Employees list table — Compensation Profiles merged in as
                  the COMPENSATION column (rate + breakdown), instead of
@@ -7052,7 +6836,7 @@ export default function App() {
                     <th>Employee</th>
                     <th>Contact</th>
                     <th>Role &amp; Agency</th>
-                    <th>Compensation</th>
+                    <th style={{ minWidth: '240px' }}>Compensation</th>
                     <th>Status</th>
                     <th>Current Unit</th>
                     <th style={{ textAlign: 'right' }}>Actions</th>
@@ -7061,7 +6845,7 @@ export default function App() {
                 <tbody>
                   {employees.filter(e => {
                     const q = employeeSearch.trim().toLowerCase();
-                    return !q || `${e.full_name} ${e.driver_id} ${e.phone ?? ''} ${e.profession ?? 'driver'} ${e.is_active ? 'active' : 'inactive'}`.toLowerCase().includes(q);
+                    return !q || `${e.full_name} ${e.driver_id} ${e.phone ?? ''} ${e.email ?? ''} ${e.profession ?? 'driver'} ${e.is_active ? 'active' : 'inactive'}`.toLowerCase().includes(q);
                   }).map(drv => {
                     // Find latest shift for time tracking. shifts is sorted by
                     // start_time descending, but a stray future-dated row (bad
@@ -7090,9 +6874,6 @@ export default function App() {
                     const isFixedRate = Boolean(currentRate.rate_type && currentRate.rate_type.toLowerCase().includes('fixed'));
                     const agency = (drv as any).agency_name || (drv as any).agency || currentRate.agency_name || 'Direct';
                     const rateValue = isFixedRate ? Number(currentRate.fixed_rate || 0) : Number(currentRate.mon_fri_rate || 16.00);
-                    const rateBreakdownLabel = isFixedRate
-                      ? `£${rateValue.toFixed(2)} / shift`
-                      : `Sat £${Number((currentRate as any).saturday_rate ?? (currentRate as any).sat_rate ?? 17).toFixed(2)} · Sun £${Number((currentRate as any).sunday_rate ?? (currentRate as any).sun_rate ?? 18).toFixed(2)}`;
                     const profession = drv.profession ?? 'driver';
 
                     return (
@@ -7100,7 +6881,10 @@ export default function App() {
                         <td>
                           <MemberCell name={toTitleCase(drv.full_name)} sub={drv.driver_id} status={activeShift ? 'online' : 'offline'} />
                         </td>
-                        <td className="font-mono text-secondary" style={{ fontSize: '12.5px' }}>{drv.phone || '—'}</td>
+                        <td className="font-mono text-secondary" style={{ fontSize: '12.5px' }}>
+                          {drv.phone || '—'}
+                          <div style={{ fontSize: '11.5px', color: drv.email ? 'var(--charcoal-light)' : 'var(--brand-red)' }}>{drv.email || 'No e-mail yet'}</div>
+                        </td>
                         <td>
                           <div className="flex flex-col" style={{ gap: '4px', alignItems: 'flex-start' }}>
                             <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 500, background: 'var(--card-bg-hover)', color: 'var(--charcoal-mid)', border: '1px solid var(--border-color)' }}>
@@ -7111,17 +6895,17 @@ export default function App() {
                             </span>
                           </div>
                         </td>
-                        <td>
-                          <p className="font-mono font-semibold tabular-nums m-0" style={{ fontSize: '13px', color: 'var(--charcoal)', whiteSpace: 'nowrap' }}>
-                            {isFixedRate ? `£${rateValue.toFixed(2)}/shift` : `£${rateValue.toFixed(2)}/hr`}
-                          </p>
-                          {!isFixedRate && (
-                            <span
-                              className="font-mono tabular-nums"
-                              style={{ display: 'inline-block', marginTop: '4px', background: 'var(--card-bg)', border: '1px solid var(--border-color)', color: 'var(--charcoal-light)', fontSize: '10px', padding: '2px 6px', borderRadius: '4px' }}
-                            >
-                              {rateBreakdownLabel}
-                            </span>
+                        <td style={{ minWidth: '240px' }}>
+                          {/* Every rate in one place: the Monday to Friday rate and the
+                              different Saturday and Sunday rates, or the fixed rate per shift. */}
+                          {isFixedRate ? (
+                            <p className="font-mono font-semibold tabular-nums m-0" style={{ fontSize: '13px', color: 'var(--charcoal)', whiteSpace: 'nowrap' }}>£{rateValue.toFixed(2)}/shift</p>
+                          ) : (
+                            <div className="rate-grid">
+                              <span>Mon–Fri</span><strong>£{rateValue.toFixed(2)}/hr</strong>
+                              <span>Saturday</span><strong>£{Number((currentRate as any).saturday_rate ?? (currentRate as any).sat_rate ?? rateValue).toFixed(2)}/hr</strong>
+                              <span>Sunday</span><strong>£{Number((currentRate as any).sunday_rate ?? (currentRate as any).sun_rate ?? rateValue).toFixed(2)}/hr</strong>
+                            </div>
                           )}
                         </td>
                         <td>
@@ -7208,17 +6992,9 @@ export default function App() {
                               >
                                 <button
                                   type="button"
-                                  onClick={() => { setOpenEmployeeMenuId(null); handleResetPin(drv); }}
-                                  className="flex align-center text-sm text-primary"
-                                  style={{ gap: '8px', padding: '10px 14px', background: 'none', border: 'none', width: '100%', cursor: 'pointer', textAlign: 'left' }}
-                                >
-                                  <KeyRound size={13} /> Reset Default PIN
-                                </button>
-                                <button
-                                  type="button"
                                   onClick={() => { setOpenEmployeeMenuId(null); toggleEmployeeStatus(drv.id, drv.is_active); }}
                                   className="flex align-center text-sm text-primary"
-                                  style={{ gap: '8px', padding: '10px 14px', background: 'none', border: 'none', borderTop: '1px solid var(--border-color)', width: '100%', cursor: 'pointer', textAlign: 'left' }}
+                                  style={{ gap: '8px', padding: '10px 14px', background: 'none', border: 'none', width: '100%', cursor: 'pointer', textAlign: 'left' }}
                                 >
                                   <UserX size={13} /> {drv.is_active ? 'Deactivate Account' : 'Activate Account'}
                                 </button>
@@ -7237,12 +7013,13 @@ export default function App() {
                       </tr>
                     );
                   })}
-                  {employees.length > 0 && employeeSearch.trim() && !employees.some(e => `${e.full_name} ${e.driver_id} ${e.phone ?? ''} ${e.profession ?? 'driver'} ${e.is_active ? 'active' : 'inactive'}`.toLowerCase().includes(employeeSearch.trim().toLowerCase())) && (
+                  {employees.length > 0 && employeeSearch.trim() && !employees.some(e => `${e.full_name} ${e.driver_id} ${e.phone ?? ''} ${e.email ?? ''} ${e.profession ?? 'driver'} ${e.is_active ? 'active' : 'inactive'}`.toLowerCase().includes(employeeSearch.trim().toLowerCase())) && (
                     <tr><td colSpan={7}><NoData className="py-10" /></td></tr>
                   )}
                 </tbody>
               </table>
             </div>
+            </>)}
           </div>
         )}
 
@@ -7334,9 +7111,11 @@ export default function App() {
 
         {isDriverBulkImportOpen && (
           <DriverBulkImportModal
-            existingDriverIds={employees.map(e => e.driver_id)}
+            organizationId={currentOrgId}
+            existing={employees}
+            canSaveDetails={userRole === 'payroll_admin'}
             onClose={() => setIsDriverBulkImportOpen(false)}
-            onImported={() => loadData()}
+            onImported={() => { setDetailsVersion(v => v + 1); loadData(); }}
           />
         )}
 
@@ -7440,37 +7219,6 @@ export default function App() {
 
               {/* -- Filter bar --------------------------------------- */}
               <div className="payroll-filter-bar">
-                <div className="payroll-filter-field">
-                  <span className="input-label">Filters</span>
-                  <TableFilter
-                    groups={[
-                      {
-                        key: 'agency', label: 'Agency', single: true, neutral: 'all',
-                        options: [{ value: 'all', label: 'All Agencies' }, ...agencies.map(ag => ({ value: ag, label: ag }))],
-                        selected: [reportAgencyFilter],
-                        onChange: (v) => setReportAgencyFilter(v[0] ?? 'all'),
-                      },
-                      {
-                        key: 'driver', label: 'Driver', single: true, neutral: 'all',
-                        options: [{ value: 'all', label: 'All Drivers' }, ...employees.map(d => ({ value: d.id, label: d.full_name }))],
-                        selected: [reportEmployeeFilter],
-                        onChange: (v) => {
-                          const id = v[0] ?? 'all';
-                          if (id === 'all') clearDriverFilter();
-                          else selectDriver(id, employees.find(d => d.id === id)?.full_name ?? '');
-                        },
-                      },
-                      {
-                        key: 'nightout', label: `Night Out${pendingNightOutsCount > 0 ? ` (${pendingNightOutsCount})` : ''}`, single: true, neutral: 'all',
-                        options: [{ value: 'all', label: 'All shifts' }, { value: 'requested', label: 'N/O requests only' }],
-                        selected: [showOnlyNightOutRequested ? 'requested' : 'all'],
-                        onChange: (v) => setShowOnlyNightOutRequested(v[0] === 'requested'),
-                      },
-                    ]}
-                    search={{ value: summarySearch, onChange: setSummarySearch, placeholder: 'Search employee, agency, depot, vehicle…' }}
-                  />
-                </div>
-
                 <div className="payroll-filter-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
                   <EarningsDateRangePicker compact
                     startDate={reportDateStart}
@@ -7544,6 +7292,37 @@ export default function App() {
                       )}
                     </PopoverContent>
                   </Popover>
+                </div>
+
+                <div className="payroll-filter-field">
+                  <span className="input-label">Filters</span>
+                  <TableFilter
+                    groups={[
+                      {
+                        key: 'agency', label: 'Agency', single: true, neutral: 'all',
+                        options: [{ value: 'all', label: 'All Agencies' }, ...agencies.map(ag => ({ value: ag, label: ag }))],
+                        selected: [reportAgencyFilter],
+                        onChange: (v) => setReportAgencyFilter(v[0] ?? 'all'),
+                      },
+                      {
+                        key: 'driver', label: 'Driver', single: true, neutral: 'all',
+                        options: [{ value: 'all', label: 'All Drivers' }, ...employees.map(d => ({ value: d.id, label: d.full_name }))],
+                        selected: [reportEmployeeFilter],
+                        onChange: (v) => {
+                          const id = v[0] ?? 'all';
+                          if (id === 'all') clearDriverFilter();
+                          else selectDriver(id, employees.find(d => d.id === id)?.full_name ?? '');
+                        },
+                      },
+                      {
+                        key: 'nightout', label: `Night Out${pendingNightOutsCount > 0 ? ` (${pendingNightOutsCount})` : ''}`, single: true, neutral: 'all',
+                        options: [{ value: 'all', label: 'All shifts' }, { value: 'requested', label: 'N/O requests only' }],
+                        selected: [showOnlyNightOutRequested ? 'requested' : 'all'],
+                        onChange: (v) => setShowOnlyNightOutRequested(v[0] === 'requested'),
+                      },
+                    ]}
+                    search={{ value: summarySearch, onChange: setSummarySearch, placeholder: 'Search employee, agency, depot, vehicle…' }}
+                  />
                 </div>
               </div>
 
@@ -7637,6 +7416,7 @@ export default function App() {
                       ['Export CSV', <DownloadIcon key="c" done={justExported === 'csv'} />, exportCSV],
                       ['Export Excel', <FileSpreadsheet key="x" size={13} />, exportExcel],
                       ['Export Summary', <BarChart3 key="s" size={13} />, handleExportSummaryCSV],
+                      ['Export Timesheet', <FileText key="t" size={13} />, openTimesheetExport],
                     ] as [string, React.ReactNode, () => void][]).map(([label, icon, run]) => (
                       <button
                         key={label}
@@ -7810,7 +7590,6 @@ export default function App() {
                               grossPay: shiftGrossPay,
                               agency,
                               liveHours,
-                              isMicroShift,
                             } = getShiftFinancials(shift);
 
                             const shiftEndMs = shift.end_time ? new Date(shift.end_time).getTime() : Date.now();
@@ -7873,6 +7652,11 @@ export default function App() {
                                 <td>
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                                     <MemberCell name={shift.driver_name ? toTitleCase(shift.driver_name) : '—'} />
+                                    {shift.rest_started_at && (
+                                      <span className="text-xs text-muted" style={{ fontSize: '10.5px' }}>
+                                        Night rest {Number(shift.rest_hours ?? 0)} h from {new Date(shift.rest_started_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                                      </span>
+                                    )}
                                     {isRequested && (
                                       <span className="badge badge-warning text-xs font-bold" style={{ alignSelf: 'flex-start', padding: '2px 6px', fontSize: '10px' }}>
                                         N/O REQUESTED
@@ -7934,11 +7718,6 @@ export default function App() {
                                     <span className="text-success font-bold" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                       <span style={{ width: '6px', height: '6px', backgroundColor: '#2E7D32', borderRadius: '50%', display: 'inline-block', boxShadow: '0 0 6px rgba(46, 125, 50, 0.6)' }}></span>
                                       {formatHoursMinutes(liveHours)}
-                                    </span>
-                                  )}
-                                  {isMicroShift && (
-                                    <span className="badge badge-accent" style={{ display: 'block', width: 'fit-content', marginTop: '4px', fontSize: '9px' }}>
-                                      Ignored Test Shift
                                     </span>
                                   )}
                                 </td>
@@ -8315,7 +8094,7 @@ export default function App() {
               const prev = truePrevious ? figures(truePrevious) : null;
               // Which direction is good per figure: more revenue is good,
               // more cost is bad.
-              const tileDelta = (current: number | null, previous: number | null | undefined, good: 'up' | 'down', asPoints = false): MetricTile['delta'] => {
+              const tileDelta = (current: number | null, previous: number | null | undefined, good: 'up' | 'down', asPoints = false): OverviewKpi['delta'] => {
                 if (!prev || current === null || previous === null || previous === undefined) return null;
                 if (previous === 0 && current === 0) return null;
                 if (previous === 0) return { direction: current > 0 ? 'up' : 'down', label: 'New', tone: (current > 0) === (good === 'up') ? 'positive' : 'negative' };
@@ -8325,32 +8104,38 @@ export default function App() {
                 return { direction, tone, label: `${diff > 0 ? '+' : ''}${diff.toFixed(1)}${asPoints ? 'pp' : '%'}` };
               };
               const ratedShifts = trueCurrent.shiftCount - trueCurrent.unratedShifts;
-              const overviewMetrics: MetricTile[] = [
+              // Series styling follows the cnippet line-with-legend pattern:
+              // solid, dashed and dotted strokes so lines stay distinct.
+              const overviewKpis: OverviewKpi[] = [
                 {
-                  key: 'revenue', label: 'Revenue', value: cur.revenue, previous: prev?.revenue ?? null,
-                  format: money, axisFormat: moneyAxis, color: '#333333', delta: tileDelta(cur.revenue, prev?.revenue, 'up'),
+                  key: 'revenue', label: 'Revenue', value: cur.revenue, format: money,
+                  delta: tileDelta(cur.revenue, prev?.revenue, 'up'),
                   hint: trueCurrent.shiftCount === 0 ? 'No completed shifts yet' : `${ratedShifts} of ${trueCurrent.shiftCount} shifts fully rated`,
+                  series: { color: '#2563EB' },
                 },
                 {
-                  key: 'driverCost', label: 'Driver cost', value: cur.driverCost, previous: prev?.driverCost ?? null,
-                  format: money, axisFormat: moneyAxis, color: '#CC0000', delta: tileDelta(cur.driverCost, prev?.driverCost, 'down'),
+                  key: 'driverCost', label: 'Driver cost', value: cur.driverCost, format: money,
+                  delta: tileDelta(cur.driverCost, prev?.driverCost, 'down'),
                   hint: trueCurrent.oncost > 0
                     ? `Wages ${money(trueCurrent.payroll)} + NI & pension ${money(trueCurrent.oncost)}`
                     : `Wages · ${formatHoursMinutes(trueCurrent.hours)} worked`,
+                  series: { color: '#CC0000', dash: '4 2' },
                 },
                 {
-                  key: 'expenses', label: 'Expenses', value: cur.expenses, previous: prev?.expenses ?? null,
-                  format: money, axisFormat: moneyAxis, color: '#F59E0B', delta: tileDelta(cur.expenses, prev?.expenses, 'down'),
+                  key: 'expenses', label: 'Expenses', value: cur.expenses, format: money,
+                  delta: tileDelta(cur.expenses, prev?.expenses, 'down'),
                   hint: `Fuel ${money(trueCurrent.fuel)} · fixed costs ${money(trueCurrent.fixed)}`,
+                  series: { color: '#F59E0B', dash: '2 2' },
                 },
                 {
-                  key: 'profit', label: 'Profit', value: cur.profit, previous: prev?.profit ?? null,
-                  format: money, axisFormat: moneyAxis, color: '#10B981', delta: tileDelta(cur.profit, prev?.profit, 'up'),
+                  key: 'profit', label: 'Profit', value: cur.profit, format: money,
+                  delta: tileDelta(cur.profit, prev?.profit, 'up'),
                   hint: 'Revenue − driver cost − expenses',
+                  series: { color: '#10B981' },
                 },
                 {
-                  key: 'margin', label: 'Margin', value: cur.margin ?? 0, previous: prev ? (prev.margin ?? 0) : null,
-                  format: percent, color: '#64748B', delta: tileDelta(cur.margin, prev?.margin, 'up', true),
+                  key: 'margin', label: 'Margin', value: cur.margin ?? 0, format: percent,
+                  delta: tileDelta(cur.margin, prev?.margin, 'up', true),
                   hint: `Target >${analyticsSettings.target_margin_percent}%`,
                 },
               ];
@@ -8436,16 +8221,21 @@ export default function App() {
                   and anything that needs attention on the right. */}
               <div className="an-toolbar">
                 <div className="an-toolbar-filters">
+                  {/* Calendar: pick any period straight away (it switches the Period filter to
+                      "Custom range"); clearing it goes back to the last 30 days. The Period
+                      filter menu stays for the ready-made periods. */}
+                  <span>
+                    <EarningsDateRangePicker compact
+                      startDate={periodFilter?.value[0] === 'Custom range' ? analyticsCustomRange.from : ''}
+                      endDate={periodFilter?.value[0] === 'Custom range' ? analyticsCustomRange.to : ''}
+                      onChange={(from, to) => {
+                        if (!from) { updateAnalyticsPeriodFilter(['Last 30 days']); return; }
+                        setAnalyticsCustomRange({ from, to: to || from });
+                        updateAnalyticsPeriodFilter(['Custom range']);
+                      }}
+                    />
+                  </span>
                   <TableFilter groups={analyticsFilterGroups} />
-                  {periodFilter?.value[0] === 'Custom range' && (
-                    <span style={{ minWidth: '240px' }}>
-                      <EarningsDateRangePicker
-                        startDate={analyticsCustomRange.from}
-                        endDate={analyticsCustomRange.to}
-                        onChange={(from, to) => setAnalyticsCustomRange({ from, to })}
-                      />
-                    </span>
-                  )}
                   <FilterBar
                     filters={analyticsFilters}
                     setFilters={setAnalyticsFilters}
@@ -8502,13 +8292,13 @@ export default function App() {
                   tiles (21st.dev line-charts-6); the selected one is
                   plotted day by day, with targets and the month-end
                   forecast beside the trend they describe. */}
-              <AnalyticsSection title="Overview" description="Revenue − driver cost − expenses = profit. Select a figure to plot it over the period.">
-                <MetricLineChart
-                  metrics={overviewMetrics}
+              <AnalyticsSection title="Overview" description="Revenue − driver cost − expenses = profit. Select a figure to show or hide its line.">
+                <OverviewChart
+                  kpis={overviewKpis}
                   data={overviewSeries}
-                  defaultKey="revenue"
-                  height={300}
-                  emptyText="The day-by-day trend appears once the period covers at least two days."
+                  axisFormat={moneyAxis}
+                  valueFormat={money}
+                  emptyText="The trend appears once the period covers at least two days."
                   aside={
                     <>
                       <TrueProfitTargets current={trueCurrent} settings={analyticsSettings} />
@@ -8525,12 +8315,13 @@ export default function App() {
                   previous={truePrevious}
                   lastYear={trueLastYear}
                   settings={analyticsSettings}
+                  aside={
+                    /* Driver profitability — most to least, on load revenue
+                       against pay (salary, night-out, bonus, deductions). */
+                    <DriverProfitability shifts={driverShiftRows} periodStart={windowStart} periodEnd={windowEnd} periodLabel={truePeriodLabel} />
+                  }
                 />
               </AnalyticsSection>
-
-              {/* 3 · Driver profitability — most to least, on load revenue
-                  against pay (salary, night-out, bonus, deductions). */}
-              <DriverProfitability shifts={driverShiftRows} periodStart={windowStart} periodEnd={windowEnd} periodLabel={truePeriodLabel} />
 
               {/* 4 · Drivers, vehicles & customers — the detailed
                   scorecards and tables (renders its own section header). */}
@@ -8595,6 +8386,7 @@ export default function App() {
             </div>
             {shipmentsView === 'tracking' && (
               <ShipmentsTracking
+                alertMinutes={orgAlertSettings.idleAlertMinutes}
                 shifts={shifts}
                 unitRisk={unitRisk}
                 onOpenFleet={openFleetUnit}
@@ -8602,6 +8394,7 @@ export default function App() {
                 depots={depots}
                 employees={employees}
                 onAssign={(driverId) => { setDispatchDriverId(driverId); setDispatchMode('assign'); setIsDispatchOpen(true); }}
+                vehicleMakes={vehicleMakes}
               />
             )}
             {shipmentsView === 'history' && <DeliveryHistory />}
@@ -8670,6 +8463,13 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center mb-16" style={{ gap: '10px', flexWrap: 'wrap' }}>
+                  <span>
+                    <EarningsDateRangePicker compact
+                      startDate={fuelModalDateStart}
+                      endDate={fuelModalDateEnd}
+                      onChange={(from, to) => { setFuelModalDateStart(from); setFuelModalDateEnd(to); }}
+                    />
+                  </span>
                   <TableFilter
                     groups={[{
                       key: 'vehicle', label: 'Vehicle', single: true, neutral: '',
@@ -8679,13 +8479,6 @@ export default function App() {
                     }]}
                     search={{ value: fuelModalDriverSearch, onChange: setFuelModalDriverSearch, placeholder: 'Search driver name…' }}
                   />
-                  <span>
-                    <EarningsDateRangePicker compact
-                      startDate={fuelModalDateStart}
-                      endDate={fuelModalDateEnd}
-                      onChange={(from, to) => { setFuelModalDateStart(from); setFuelModalDateEnd(to); }}
-                    />
-                  </span>
                   {(fuelModalDriverSearch || fuelModalVehicleFilter || fuelModalDateStart || fuelModalDateEnd) && (
                     <button
                       type="button"
@@ -9118,51 +8911,6 @@ export default function App() {
         <ImageLightbox url={parkingExpenseLightboxUrl} onClose={() => setParkingExpenseLightboxUrl(null)} alt="Parking receipt, full size" />
 
         <AnimatePresence>
-        {activationCodeShown && (
-          <div
-            className="modal-overlay"
-            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
-            onClick={() => setActivationCodeShown(null)}
-          >
-            <div className="modal-content glass-panel" style={{ width: '440px', maxWidth: '100%', padding: '24px', borderRadius: '16px', backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} onClick={e => e.stopPropagation()}>
-              <div className="flex align-center justify-between mb-8">
-                <h3 className="text-md font-bold text-primary m-0">
-                  {activationCodeShown.reason === 'created' ? 'Employee created' : 'New activation code'}
-                </h3>
-                <button type="button" onClick={() => setActivationCodeShown(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--charcoal-light)' }}>
-                  <X size={18} />
-                </button>
-              </div>
-              <p className="text-xs text-secondary m-0 mb-16">
-                Give <strong className="text-primary">{activationCodeShown.name}</strong> this one-time activation code.
-                In the Tachyo app they'll enter their Driver ID <strong className="text-primary font-mono">{activationCodeShown.driverId.toUpperCase()}</strong> and this code, then pick their own 6-digit PIN. The code works once and expires in 48 hours.
-              </p>
-              <div style={{ background: 'var(--card-bg-hover)', border: '2px dashed var(--brand-red)', borderRadius: '10px', padding: '18px', textAlign: 'center', marginBottom: '14px' }}>
-                <p className="font-mono font-black" style={{ fontSize: '30px', letterSpacing: '0.12em', margin: 0, color: 'var(--brand-red)' }}>{activationCodeShown.code}</p>
-              </div>
-              <div className="flex" style={{ gap: '8px' }}>
-                <button
-                  type="button"
-                  className="btn flex align-center"
-                  style={{ flex: 1, justifyContent: 'center', gap: '6px', padding: '10px', backgroundColor: 'var(--brand-red)', color: '#fff', borderColor: 'var(--brand-red)', fontWeight: 700 }}
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(activationCodeShown.code);
-                      showToast('Activation code copied.', 'success');
-                    } catch (_) {
-                      // Clipboard blocked — value is still visible on screen.
-                    }
-                  }}
-                >
-                  Copy code
-                </button>
-                <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px' }} onClick={() => setActivationCodeShown(null)}>Done</button>
-              </div>
-              <p className="text-xs text-muted m-0 mt-12">Save the code before closing — we can't show it again. If it's lost, issue a new one from the row menu.</p>
-            </div>
-          </div>
-        )}
-
         {settingsModalOpen && (
           <motion.div
             className="modal-overlay"
@@ -9248,22 +8996,9 @@ export default function App() {
                   <div>
                     <div className="settings-panel-header">
                       <p>Company</p>
-                      <p>Your organisation's driver login details.</p>
+                      <p>Your organisation's settings for the driver app.</p>
                     </div>
-                    {teamOrgInfo && (
-                      <div className="input-group">
-                        <label className="input-label">DRIVER COMPANY CODE</label>
-                        <div className="login-field">
-                          <span className="login-field-icon"><Users size={16} /></span>
-                          <input readOnly className="login-input" value={teamOrgInfo.slug} />
-                        </div>
-                        <p className="text-xs text-muted mt-4">
-                          Fixed at company registration — rotating it would break every existing driver's login.
-                        </p>
-                      </div>
-                    )}
-
-                    <h4 className="font-bold text-xs text-muted mt-24 mb-4" style={{ textTransform: 'uppercase', letterSpacing: '0.02em' }}>Driver Support Numbers</h4>
+                    <h4 className="font-bold text-xs text-muted mb-4" style={{ textTransform: 'uppercase', letterSpacing: '0.02em' }}>Driver Support Numbers</h4>
                     <p className="text-xs text-muted mb-16">
                       Shown to your own drivers under Settings → Support in the driver app. Leave either blank to hide that row entirely.
                     </p>
@@ -9577,20 +9312,39 @@ export default function App() {
                     </div>
                     <div className="flex align-center justify-between" style={{ padding: '14px 16px', border: '1px solid var(--border-color)', borderRadius: '12px' }}>
                       <div>
-                        <p className="font-bold text-sm text-primary" style={{ margin: '0 0 2px' }}>Audio Alarm</p>
+                        <p className="font-bold text-sm text-primary" style={{ margin: '0 0 2px' }}>Audio Siren</p>
                         <p className="text-xs text-muted" style={{ margin: 0 }}>
-                          Play a sound when a driver triggers an SOS or an idle/break alert.
+                          Off by default. When on, the dashboard plays a siren until the alert is acknowledged. Choose below which alerts make a sound.
                         </p>
                       </div>
                       <Switch
-                        value={!isAudioMuted}
-                        onToggle={() => setIsAudioMuted(!isAudioMuted)}
+                        value={sirenPrefs.enabled}
+                        onToggle={() => updateSirenPrefs({ enabled: !sirenPrefs.enabled })}
                         iconOn={<Volume2 size={13} />}
                         iconOff={<VolumeX size={13} />}
                       />
                     </div>
+                    <div style={{ marginTop: '8px', marginLeft: '16px', paddingLeft: '14px', borderLeft: '2px solid var(--border-color)', opacity: sirenPrefs.enabled ? 1 : 0.5 }}>
+                      {([
+                        ['sos', 'Emergency SOS', 'A driver presses SOS in the app.'],
+                        ['idle', 'Idle alerts', 'A driver on shift has not moved for the idle time set by your company.'],
+                      ] as const).map(([key, label, hint]) => (
+                        <div key={key} className="flex align-center justify-between" style={{ padding: '10px 0', gap: '12px' }}>
+                          <div>
+                            <p className="font-bold text-sm text-primary" style={{ margin: '0 0 2px' }}>{label}</p>
+                            <p className="text-xs text-muted" style={{ margin: 0 }}>{hint}</p>
+                          </div>
+                          <Switch
+                            value={sirenPrefs[key]}
+                            onToggle={() => updateSirenPrefs({ [key]: !sirenPrefs[key] })}
+                            iconOn={<Volume2 size={13} />}
+                            iconOff={<VolumeX size={13} />}
+                          />
+                        </div>
+                      ))}
+                    </div>
                     <p className="text-xs text-muted mt-8">
-                      This is the same alarm control available from Alert Monitors — muting it here mutes it everywhere.
+                      The Mute / Unmute button on the Alert Panel switches the same siren on and off. Alerts still appear in the list whatever you choose here.
                     </p>
 
                     <div className="flex align-center justify-between mt-16" style={{ padding: '14px 16px', border: '1px solid var(--border-color)', borderRadius: '12px' }}>
@@ -9949,7 +9703,7 @@ export default function App() {
           rate_snapshot_timestamp: s.rate_snapshot_timestamp ?? null,
           total_pay: s.total_pay,
         } : undefined;
-        const isMicroShift = Boolean(s && (s.total_hours ?? 0) > 0 && (s.total_hours ?? 0) < 0.25 && !s.is_micro_shift_override);
+        const isMicroShift = Boolean(s && (s.total_hours ?? 0) > 0 && (s.total_hours ?? 0) < 0.17 && !s.is_micro_shift_override);
         return (
           <PayrollDrawer
             mode={actionModal.type}
@@ -10061,33 +9815,18 @@ export default function App() {
               </div>
 
               <div className="input-group mb-16">
-                <span className="input-label">RESET PIN / PASSWORD (OPTIONAL)</span>
+                <span className="input-label">E-MAIL (APP SIGN-IN)</span>
                 <div className="login-field">
-                  <span className="login-field-icon"><Lock size={15} /></span>
+                  <span className="login-field-icon"><Mail size={15} /></span>
                   <input
-                    type="text"
-                    className="login-input login-input--with-toggle"
-                    value={editNewPin}
-                    onChange={(e) => setEditNewPin(e.target.value)}
-                    placeholder="Leave blank to keep the current PIN"
-                    maxLength={6}
+                    type="email"
+                    className="login-input"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    placeholder="john.jones@company.co.uk"
                   />
-                  <button
-                    type="button"
-                    className="login-toggle"
-                    title="Generate a random PIN"
-                    onClick={() => setEditNewPin(generateRandomPin())}
-                  >
-                    <Sparkles size={15} />
-                  </button>
                 </div>
-                {editNewPin.trim() ? (
-                  <div className="login-notice login-notice--success" style={{ marginTop: '8px', marginBottom: 0 }}>
-                    New PIN: <strong style={{ fontFamily: "'JetBrains Mono', monospace", letterSpacing: '1px' }}>{editNewPin}</strong> — this is the only time it's shown. Share it with {editingEmployee.full_name} now; once saved it's stored securely and can't be viewed again.
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted mt-4" style={{ marginBottom: 0 }}>Leave blank to keep the existing PIN unchanged.</p>
-                )}
+                <p className="text-xs text-muted mt-4" style={{ marginBottom: 0 }}>The app sends the sign-in code here. No PIN needed.</p>
               </div>
 
               <p className="text-xs font-bold text-muted mb-8" style={{ textTransform: 'uppercase', letterSpacing: '0.04em', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>Compensation</p>
@@ -10161,6 +9900,10 @@ export default function App() {
                     />
                   </div>
                 </div>
+              )}
+
+              {userRole === 'payroll_admin' && editDetails?.id === editingEmployee.id && (
+                <DriverDetailsFields value={editDetails.value} onChange={value => setEditDetails(d => (d ? { ...d, value } : d))} />
               )}
 
               {editEmployeeError && (

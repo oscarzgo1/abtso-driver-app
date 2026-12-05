@@ -49,10 +49,19 @@ Future<SignatureResult?> showSignatureCapture(
   BuildContext context, {
   String? initialFirstName,
   String? initialLastName,
+  String title = 'Delivery signature',
+  String instructions = 'Hand your phone to the person receiving the load. They enter their name and sign with a finger.',
+  String confirmation = 'I confirm I have received this load.',
 }) {
   return Navigator.of(context).push<SignatureResult>(MaterialPageRoute(
     fullscreenDialog: true,
-    builder: (_) => _SignatureCaptureScreen(firstName: initialFirstName ?? '', lastName: initialLastName ?? ''),
+    builder: (_) => _SignatureCaptureScreen(
+      firstName: initialFirstName ?? '',
+      lastName: initialLastName ?? '',
+      title: title,
+      instructions: instructions,
+      confirmation: confirmation,
+    ),
   ));
 }
 
@@ -101,7 +110,16 @@ class SignaturePreview extends StatelessWidget {
 class _SignatureCaptureScreen extends StatefulWidget {
   final String firstName;
   final String lastName;
-  const _SignatureCaptureScreen({required this.firstName, required this.lastName});
+  final String title;
+  final String instructions;
+  final String confirmation;
+  const _SignatureCaptureScreen({
+    required this.firstName,
+    required this.lastName,
+    required this.title,
+    required this.instructions,
+    required this.confirmation,
+  });
 
   @override
   State<_SignatureCaptureScreen> createState() => _SignatureCaptureScreenState();
@@ -155,15 +173,15 @@ class _SignatureCaptureScreenState extends State<_SignatureCaptureScreen> {
         backgroundColor: Colors.white,
         foregroundColor: TachyoTheme.charcoal,
         elevation: 0,
-        title: const Text('Delivery signature', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+        title: Text(widget.title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
         // Drawing must not scroll the page.
         physics: const ClampingScrollPhysics(),
         children: [
-          const Text(
-            'Hand your phone to the person receiving the load. They enter their name and sign with a finger.',
+          Text(
+            widget.instructions,
             style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: TachyoTheme.charcoalMid, height: 1.4),
           ),
           const SizedBox(height: 18),
@@ -225,8 +243,8 @@ class _SignatureCaptureScreenState extends State<_SignatureCaptureScreen> {
             activeColor: TachyoTheme.brandRed,
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
-            title: const Text(
-              'I confirm I have received this load.',
+            title: Text(
+              widget.confirmation,
               style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: TachyoTheme.charcoal),
             ),
           ),

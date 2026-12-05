@@ -38,6 +38,8 @@ interface Props {
   shifts: ShiftRow[];
   employees: EmployeeRow[];
   depots: DepotRow[];
+  /** The company's idle alert time: a stop this long is a "Long stop". */
+  alertMinutes?: number;
 }
 
 const toUtcMs = (ts: string): number => {
@@ -52,13 +54,13 @@ const dayKey = (ms: number) => {
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (v: string) => v.replace(/[&<>"']/g, c => ESC[c]);
 
-export default function JourneyHistory({ embedded = false, shifts, employees, depots }: Props) {
+export default function JourneyHistory({ embedded = false, shifts, employees, depots, alertMinutes }: Props) {
   const [driverId, setDriverId] = useState('');
   // Same range calendar as the Compensation Summary date range.
   const [rangeStart, setRangeStart] = useState(() => dayKey(Date.now()));
   const [rangeEnd, setRangeEnd] = useState(() => dayKey(Date.now()));
   const [overlayOpen, setOverlayOpen] = useState(true);
-  const stoppedMinutes = DEFAULT_JOURNEY_OPTIONS.stoppedMinutes;
+  const stoppedMinutes = alertMinutes && alertMinutes > 0 ? alertMinutes : DEFAULT_JOURNEY_OPTIONS.stoppedMinutes;
   // Pings of every shift in the range, keyed by shift.
   const [pingsByShift, setPingsByShift] = useState<Record<string, Ping[]>>({});
   const [loading, setLoading] = useState(false);
@@ -111,14 +113,14 @@ export default function JourneyHistory({ embedded = false, shifts, employees, de
       for (let from = 0; ; from += 1000) {
         const { data, error: err } = await supabase!
           .from('gps_locations')
-          .select('shift_id, latitude, longitude, speed, recorded_at')
+          .select('shift_id, latitude, longitude, speed, accuracy, recorded_at')
           .in('shift_id', ids)
           .order('recorded_at', { ascending: true })
           .range(from, from + 999);
         if (err) { if (!cancelled) setError(err.message); break; }
         for (const r of data ?? []) {
           if (r.latitude == null || r.longitude == null) continue;
-          (byShift[r.shift_id as string] ??= []).push({ lat: Number(r.latitude), lng: Number(r.longitude), speed: r.speed == null ? null : Number(r.speed), t: toUtcMs(r.recorded_at) });
+          (byShift[r.shift_id as string] ??= []).push({ lat: Number(r.latitude), lng: Number(r.longitude), speed: r.speed == null ? null : Number(r.speed), accuracy: r.accuracy == null ? null : Number(r.accuracy), t: toUtcMs(r.recorded_at) });
         }
         if (!data || data.length < 1000) break;
       }
@@ -189,7 +191,7 @@ export default function JourneyHistory({ embedded = false, shifts, employees, de
     const layer = layerRef.current;
     if (!map || !layer) return;
     layer.clearLayers();
-    const bounds = drawJourney(layer, segments, { selected, onSelect: setSelected, map });
+    const bounds = drawJourney(layer, segments, { selected, onSelect: setSelected, map, alertMinutes: stoppedMinutes, placeOf });
     // Where the journey ends (or the driver is now): their 3D avatar, and the coupled trailer.
     const lastSeg = segments[segments.length - 1];
     const end = lastSeg?.path[lastSeg.path.length - 1];
@@ -249,19 +251,20 @@ table.t{border-collapse:collapse;width:100%}table.t th,table.t td{border-bottom:
 .b{display:inline-block;padding:2px 8px;border-radius:999px;font-weight:700;font-size:11px;color:#fff}.foot{margin-top:18px;color:#777;font-size:11px}</style></head><body>
 <h1>Journey history: ${esc(driverName)}</h1>
 <div class="sub">Clocked in ${esc(new Date(startMs).toLocaleString('en-GB'))}${shift.end_time ? `, clocked out ${esc(new Date(endMs).toLocaleString('en-GB'))}` : ', still on shift'}${shift.vehicle_number ? ` &middot; tractor ${esc(shift.vehicle_number)}` : ''}${shift.trailer_number ? ` &middot; trailer ${esc(shift.trailer_number)}` : ''}</div>
-<table class="sum"><tr>${tile('Moving', formatDuration(summary.movingMs))}${tile('Stationary', formatDuration(summary.stationaryMs))}${tile('Stopped', formatDuration(summary.stoppedMs))}${tile('No signal', formatDuration(summary.noSignalMs))}${tile('Distance', `${(summary.distanceM / 1000).toFixed(1)} km`)}</tr></table>
+<table class="sum"><tr>${tile('Moving', formatDuration(summary.movingMs))}${tile('Short stops', formatDuration(summary.stationaryMs))}${tile('Long stops', formatDuration(summary.stoppedMs))}${tile('No signal', formatDuration(summary.noSignalMs))}${tile('Distance', `${(summary.distanceM / 1000).toFixed(1)} km`)}</tr></table>
+${segments.some(s => s.label === 'stopped') ? `<h2 style="font-size:14px;margin:0 0 8px">Long stops (${stoppedMinutes} minutes or more)</h2><table class="t" style="margin-bottom:22px"><thead><tr><th>From</th><th>To</th><th>Duration</th><th>Place</th></tr></thead><tbody>${segments.map((s, i) => s.label === 'stopped' ? `<tr><td>${esc(reportRows[i].from)}</td><td>${esc(reportRows[i].to)}</td><td><strong>${esc(reportRows[i].duration)}</strong></td><td><a href="${mapsLink(s.from)}">${esc(reportRows[i].place)}</a></td></tr>` : '').join('')}</tbody></table>` : ''}
 <table class="t"><thead><tr><th>Status</th><th>From</th><th>To</th><th>Duration</th><th>Place</th></tr></thead><tbody>
 ${segments.map((s, i) => `<tr><td><span class="b" style="background:${LABEL_META[s.label].color}">${LABEL_META[s.label].text}</span></td><td>${esc(reportRows[i].from)}</td><td>${esc(reportRows[i].to)}</td><td>${esc(reportRows[i].duration)}</td><td>${esc(reportRows[i].place)}</td></tr>`).join('')}
 </tbody></table>
-<div class="foot">Stopped means parked for ${stoppedMinutes} minutes or longer. Stationary is a shorter pause. No signal means the phone sent no GPS for more than ${DEFAULT_JOURNEY_OPTIONS.maxGapMinutes} minutes. Source: GPS pings recorded by the Tachyo driver app.</div>
+<div class="foot">Long stop means stationary for ${stoppedMinutes} minutes or longer (the idle alert time). Short stop is anything less. No signal means the phone sent no GPS for more than ${DEFAULT_JOURNEY_OPTIONS.maxGapMinutes} minutes. Source: GPS pings recorded by the Tachyo driver app.</div>
 <script>window.onload=function(){setTimeout(function(){window.print();},300);};</script></body></html>`);
     w.document.close();
   };
 
   const stats: { label: string; value: string; color: string; icon: ReactNode }[] = [
     { label: 'Moving', value: formatDuration(summary.movingMs), color: LABEL_META.moving.color, icon: <Navigation size={15} /> },
-    { label: 'Stationary', value: formatDuration(summary.stationaryMs), color: LABEL_META.stationary.color, icon: <Hourglass size={15} /> },
-    { label: 'Stopped', value: formatDuration(summary.stoppedMs), color: LABEL_META.stopped.color, icon: <OctagonX size={15} /> },
+    { label: 'Short stops', value: formatDuration(summary.stationaryMs), color: LABEL_META.stationary.color, icon: <Hourglass size={15} /> },
+    { label: 'Long stops', value: formatDuration(summary.stoppedMs), color: LABEL_META.stopped.color, icon: <OctagonX size={15} /> },
     { label: 'No signal', value: formatDuration(summary.noSignalMs), color: LABEL_META.no_signal.color, icon: <SignalZero size={15} /> },
     { label: 'Distance', value: `${(summary.distanceM / 1000).toFixed(1)} km`, color: '#333333', icon: <Route size={15} /> },
     { label: 'Longest stop', value: summary.longestStopMs ? formatDuration(summary.longestStopMs) : '-', color: '#333333', icon: <Timer size={15} /> },
@@ -306,19 +309,19 @@ ${segments.map((s, i) => `<tr><td><span class="b" style="background:${LABEL_META
       </div>
 
       <div className="glass-card" style={{ padding: '14px 16px', marginBottom: '16px', display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-        <div className="input-group" style={{ margin: 0, minWidth: '220px', flex: '1 1 220px' }}>
-          <label className="input-label" htmlFor="jh-driver">DRIVER</label>
-          <select id="jh-driver" className="input-field" value={driverId} onChange={e => setDriverId(e.target.value)}>
-            <option value="">Choose a driver</option>
-            {drivers.map(d => <option key={d.id} value={d.id}>{d.full_name}</option>)}
-          </select>
-        </div>
         <div className="input-group" style={{ margin: 0 }}>
           <EarningsDateRangePicker compact
             startDate={rangeStart}
             endDate={rangeEnd}
             onChange={(start, end) => { setRangeStart(start); setRangeEnd(end); }}
           />
+        </div>
+        <div className="input-group" style={{ margin: 0, minWidth: '220px', flex: '1 1 220px' }}>
+          <label className="input-label" htmlFor="jh-driver">DRIVER</label>
+          <select id="jh-driver" className="input-field" value={driverId} onChange={e => setDriverId(e.target.value)}>
+            <option value="">Choose a driver</option>
+            {drivers.map(d => <option key={d.id} value={d.id}>{d.full_name}</option>)}
+          </select>
         </div>
       </div>
 
@@ -333,6 +336,12 @@ ${segments.map((s, i) => `<tr><td><span class="b" style="background:${LABEL_META
           <div className="jh-split">
             <div className="map-shell" style={{ height: '100%', minHeight: '520px' }}>
               <div ref={mapEl} className="h-full w-full" />
+              <div className="jm-legend">
+                <span><i className="jm-key-line" />Route</span>
+                <span><i className="jm-key-ping" />GPS position</span>
+                <span><i className="jm-key-gap" />No signal</span>
+                <span><i className="jm-key-dot" style={{ background: LABEL_META.stopped.color }} />Stop of {stoppedMinutes} min or more</span>
+              </div>
               {loading && <div className="map-refresh-btn" style={{ pointerEvents: 'none' }}>Loading journey</div>}
 
               {/* Journey summary on the map: icons for every stretch type, distance and longest stop */}
@@ -394,12 +403,12 @@ ${segments.map((s, i) => `<tr><td><span class="b" style="background:${LABEL_META
                         {sh.vehicle_number ? ` · ${sh.vehicle_number}` : ''}
                       </p>
                     )}
-                    <button type="button" className="tp-driver" style={selected === i ? { borderColor: meta.color } : undefined} onClick={() => setSelected(selected === i ? null : i)}>
+                    <button type="button" className="tp-driver" style={{ ...(s.label === 'stopped' ? { background: `${meta.color}14`, borderColor: `${meta.color}80` } : null), ...(selected === i ? { borderColor: meta.color } : null) }} onClick={() => setSelected(selected === i ? null : i)}>
                       <div className="tp-driver-top">
                         <span className="tp-badge" style={{ color: meta.color, background: `${meta.color}1F` }}>{meta.text}</span>
                         <div className="tp-driver-name">
                           <strong className="tp-mono" style={{ fontSize: '12.5px' }}>{hm(s.start)} to {hm(s.end)}</strong>
-                          <span>{formatDuration(s.durationMs)}{s.label === 'moving' ? ` · ${(s.distanceM / 1000).toFixed(1)} km` : ''}</span>
+                          <span>{formatDuration(s.durationMs)}{s.label === 'moving' ? ` · ${(s.distanceM / 1000).toFixed(1)} km` : ''}{s.label === 'stopped' ? ` · alert time reached ${hm(s.start + stoppedMinutes * 60000)}` : ''}</span>
                         </div>
                       </div>
                       <div className="tp-driver-foot" style={{ marginTop: '10px', paddingTop: '8px' }}>

@@ -27,7 +27,7 @@ import { computeShiftCompliance, formatCheckDuration, type ComplianceShift, type
 
 type CheckType = WalkaroundCheckType;
 type CheckResult = 'pass' | 'defects_found';
-type FieldType = 'photo' | 'checkbox' | 'passFail' | 'text';
+type FieldType = 'photo' | 'checkbox' | 'passFail' | 'text' | 'signature';
 
 interface WalkaroundItem {
   key: string;
@@ -35,6 +35,8 @@ interface WalkaroundItem {
   type: FieldType;
   value: boolean | string | null;
   section?: string;
+  /** Name typed next to a signature item. */
+  signer?: string;
 }
 
 interface WalkaroundRow {
@@ -312,7 +314,12 @@ export default function WalkAroundHistory({ organizationId, targetMinutes, shift
       const type = row.kind === 'check' ? row.check.check_type : row.checkType;
       if (typeFilter.length > 0 && !typeFilter.includes(type)) return false;
     }
-    if (statusFilter.length > 0 && !statusFilter.includes(rowStatus(row))) return false;
+    if (statusFilter.length > 0) {
+      const st = rowStatus(row);
+      // 'incomplete' = not finished: never started (missing) or started and left as a draft.
+      const hit = statusFilter.includes(st) || (statusFilter.includes('incomplete') && (st === 'missing' || st === 'draft'));
+      if (!hit) return false;
+    }
     const extra = row.kind === 'check'
       ? [row.check.vehicle_number, row.check.trailer_number]
       : row.kind === 'missing'
@@ -348,11 +355,14 @@ export default function WalkAroundHistory({ organizationId, targetMinutes, shift
       const s = map.get(c.driver_id);
       if (s && (!s.lastCheckAt || c.completed_at > s.lastCheckAt)) s.lastCheckAt = c.completed_at;
     }
+    // With a Result or Check Type filter on, list only the drivers that have a matching entry.
+    const narrowed = statusFilter.length > 0 || typeFilter.length > 0;
+    const matchingDrivers = new Set(filteredRows.map(r => r.driverId));
     return [...map.values()]
-      .filter(s => matchesPerson(s.driverId, s.name))
+      .filter(s => matchesPerson(s.driverId, s.name) && (!narrowed || matchingDrivers.has(s.driverId)))
       // Most problems first, then alphabetical.
       .sort((a, b) => (b.missing + b.rushed) - (a.missing + a.rushed) || a.name.localeCompare(b.name));
-  }, [compliance, checks, since, nameById, matchesPerson]);
+  }, [compliance, checks, since, nameById, matchesPerson, statusFilter, typeFilter, filteredRows]);
 
   const totals = useMemo(() => employeeSummaries.reduce(
     (t, s) => ({ due: t.due + s.due, done: t.done + s.done, missing: t.missing + s.missing, rushed: t.rushed + s.rushed }),
@@ -374,12 +384,13 @@ export default function WalkAroundHistory({ organizationId, targetMinutes, shift
       key: 'status',
       label: 'Result',
       options: [
-        { value: 'pass', label: 'Pass' },
-        { value: 'defects_found', label: 'Defects Found' },
-        { value: 'rushed', label: 'Rushed' },
-        { value: 'missing', label: 'Missing' },
-        { value: 'draft', label: 'Draft' },
-        { value: 'signoff', label: 'Signature Sign Off' },
+        { value: 'pass', label: 'Completed — Pass' },
+        { value: 'defects_found', label: 'Completed — Defects found' },
+        { value: 'rushed', label: 'Rushed through' },
+        { value: 'incomplete', label: 'Not completed (missed or unfinished)' },
+        { value: 'missing', label: 'Missed — never started' },
+        { value: 'draft', label: 'Started, not finished' },
+        { value: 'signoff', label: 'Took a VOR / unroadworthy unit or trailer' },
       ],
       selected: statusFilter,
       onChange: (v) => { setStatusFilter(v); setPage(0); },
@@ -431,6 +442,7 @@ export default function WalkAroundHistory({ organizationId, targetMinutes, shift
               selected: [employeeId],
               onChange: (v) => { setEmployeeId(v[0] ?? ''); setPage(0); },
             },
+            ...filterGroups,
             {
               key: 'period', label: 'Period', single: true, neutral: '14',
               options: PERIODS.map(p => ({ value: p.value, label: p.label })),
@@ -518,7 +530,6 @@ export default function WalkAroundHistory({ organizationId, targetMinutes, shift
             <span className="flex align-center text-sm font-black text-primary" style={{ gap: '8px' }}>
               <ClipboardCheck size={15} /> Check log{selectedEmployeeName ? ` — ${selectedEmployeeName}` : ''}
             </span>
-            <TableFilter groups={filterGroups} />
           </span>
           <span className="text-xs text-muted">
             {isLoading ? 'Loading…' : `${filteredRows.length} ${filteredRows.length === 1 ? 'entry' : 'entries'}`}
@@ -705,6 +716,16 @@ export default function WalkAroundHistory({ organizationId, targetMinutes, shift
                                         <span className="font-mono text-secondary">{(item.value as string) || '—'}</span>
                                       )}
                                       {item.type === 'photo' && <span className="text-muted">No photo</span>}
+                                      {item.type === 'signature' && (item.value ? (
+                                        <span className="flex align-center" style={{ gap: '10px' }}>
+                                          <img
+                                            src={`data:image/svg+xml;utf8,${encodeURIComponent(item.value as string)}`}
+                                            alt={`${item.signer ?? 'Driver'}'s signature`}
+                                            style={{ height: '48px', background: '#fff', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '4px' }}
+                                          />
+                                          <strong className="text-primary">{item.signer}</strong>
+                                        </span>
+                                      ) : <span className="text-muted">Not signed</span>)}
                                     </div>
                                   </div>
                                 ))}

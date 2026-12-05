@@ -102,16 +102,16 @@ export default function FleetTimeline({ groups, onOpen }: { groups: FleetTimelin
 
   return (
     <div className="glass-card" style={{ padding: '14px 16px', marginBottom: '16px', minWidth: 0 }}>
-      <div className="flex align-center justify-between mb-12" style={{ gap: '12px', flexWrap: 'wrap' }}>
-        <div>
-          <h3 className="text-lg font-black text-primary m-0">Expiry Timeline</h3>
-          <p className="text-xs text-muted m-0 mt-4">The exact date each inspection, MOT, road tax and insurance runs out. Click a unit to open it below.</p>
-        </div>
+      <div className="flex align-center mb-12" style={{ gap: '16px', flexWrap: 'wrap' }}>
         <div className="flex align-center" style={{ gap: '8px', flexWrap: 'wrap' }}>
           <span>
             <EarningsDateRangePicker compact startDate={win.from} endDate={win.to} onChange={(from, to) => { if (from) setWin({ from, to: to || from }); }} />
           </span>
           <button type="button" className="comp-edit-btn" onClick={() => setWin(defaultWindow())}>Today</button>
+        </div>
+        <div>
+          <h3 className="text-lg font-black text-primary m-0">Expiry Timeline</h3>
+          <p className="text-xs text-muted m-0 mt-4">The exact date each inspection, MOT, road tax and insurance runs out. Click a unit to open it below.</p>
         </div>
       </div>
 

@@ -1162,7 +1162,7 @@ body {
    section in this tab now shares one consistent width instead of the
    P&L strip/Revenue-vs-Cost grid running narrower than everything else. */
 .analytics-container {
-  max-width: 1600px;
+  max-width: none;
   margin: 0;
   width: 100%;
 }
@@ -2119,198 +2119,6 @@ button.dash-stat:hover { background: var(--card-bg-hover); }
 
 .badge-dark { background: var(--charcoal); color: #FFFFFF; border: 1px solid var(--charcoal); }
 
-/* ── Analytics › Overview (metric-line-chart.tsx) ────────── */
-.metric-tiles {
-  display: grid;
-  border-bottom: 1px solid var(--border-color);
-}
-.metric-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 16px 18px;
-  background: transparent;
-  border: none;
-  border-left: 1px solid var(--border-color);
-  box-shadow: inset 0 -2px 0 transparent;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
-}
-.metric-tile:first-child { border-left: none; }
-.metric-tile:hover { background: var(--card-bg-hover); }
-.metric-tile.is-active {
-  background: var(--card-bg-hover);
-  box-shadow: inset 0 -2px 0 var(--tile-accent, var(--brand-red));
-}
-.metric-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.metric-tile-label { font-size: 11.5px; font-weight: 700; color: var(--charcoal-mid); }
-.metric-tile-value {
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 1.2;
-  color: var(--charcoal);
-  font-variant-numeric: tabular-nums;
-}
-.metric-tile-sub { font-size: 11px; color: var(--charcoal-light); }
-.metric-chart-area {
-  padding: 8px 12px 4px;
-  background-image: radial-gradient(#E4E4E4 1px, transparent 1px);
-  background-size: 20px 20px;
-  background-position: 10px 10px;
-}
-.metric-chart-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 12px 20px;
-  border-top: 1px solid var(--border-color);
-}
-
-/* ── Analytics › Fleet economics (progress-metric-card.tsx) ─ */
-.pmc-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 360px;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 14px;
-  background: var(--card-bg);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-.pmc-chart-region { position: absolute; top: 0; right: 0; bottom: 49px; width: 62%; z-index: 0; }
-.pmc-chart-glow { position: absolute; inset: 0; pointer-events: none; }
-.pmc-chart-dots {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: radial-gradient(#DDDDDD 1px, transparent 1px);
-  background-size: 14px 14px;
-  -webkit-mask-image: linear-gradient(to right, transparent, black 55%);
-  mask-image: linear-gradient(to right, transparent, black 55%);
-}
-.pmc-body {
-  position: relative;
-  z-index: 1;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  padding: 20px 22px 0;
-  pointer-events: none;
-}
-.pmc-body button, .pmc-body select, .pmc-body label { pointer-events: auto; }
-.pmc-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.pmc-title { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: #1E293B; }
-.pmc-subtitle { margin: 4px 0 0; font-size: 11.5px; color: var(--charcoal-light); max-width: 45%; }
-.pmc-toggle {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  margin-left: 4px;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--card-bg);
-}
-.pmc-toggle button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 22px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--charcoal-light);
-  cursor: pointer;
-}
-.pmc-toggle button.is-active { background: var(--card-bg-hover); color: var(--charcoal); }
-.pmc-period {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--charcoal-mid);
-  cursor: pointer;
-}
-.pmc-period select {
-  appearance: none;
-  border: none;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--charcoal-mid);
-  padding-right: 2px;
-  cursor: pointer;
-}
-.pmc-headline {
-  margin-top: 22px;
-  font-size: 46px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  color: var(--charcoal);
-  font-variant-numeric: tabular-nums;
-}
-.pmc-note { margin: 10px 0 0; font-size: 11px; color: var(--charcoal-light); max-width: 42%; }
-.pmc-footer {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  min-height: 49px;
-  padding: 12px 22px;
-  border-top: 1px solid var(--border-color);
-  background: var(--card-bg);
-  font-size: 12px;
-}
-
-/* ── Analytics › Driver profitability (activity-list.tsx) ── */
-.activity-list {
-  height: 100%;
-  min-height: 360px;
-  padding: 20px 22px;
-  border-radius: 14px;
-  background: var(--card-bg);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-.activity-list-header { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
-.activity-list-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--charcoal-light);
-}
-.activity-list-subtitle { font-size: 11.5px; color: var(--charcoal-light); }
-.activity-list-items { margin: 0; padding: 0; list-style: none; overflow-y: auto; }
-.activity-list-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--border-color);
-}
-.activity-list-row:last-child { border-bottom: none; }
-.activity-list-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.activity-list-name { font-size: 13.5px; font-weight: 700; color: var(--charcoal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.activity-list-desc { font-size: 11.5px; color: var(--charcoal-light); }
-.activity-list-end { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; }
-.activity-list-amount { font-size: 13.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.activity-list-meta { font-size: 11px; color: var(--charcoal-light); }
-
 /* Always-visible, wider scrollbar (WebKit/Chromium + Firefox). Laptop
    users without a mouse rely on the scrollbar as a drag handle, and the
    OS-default overlay one is too thin and only fades in for a moment. */
@@ -2384,7 +2192,7 @@ button.dash-stat:hover { background: var(--card-bg-hover); }
   display: flex;
   flex-direction: column;
   gap: 32px;
-  max-width: 1600px;
+  max-width: none;
   width: 100%;
   min-width: 0;
 }
@@ -2536,8 +2344,7 @@ button.dash-stat:hover { background: var(--card-bg-hover); }
 
 /* Cards — one surface style for every block on the page. */
 .an-card,
-.analytics-page .dash-panel,
-.analytics-page .pmc-card {
+.analytics-page .dash-panel {
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   border-radius: 14px;
@@ -2578,11 +2385,50 @@ button.dash-stat:hover { background: var(--card-bg-hover); }
   .an-grid--split, .an-grid--split-wide { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Overview chart with targets + forecast beside it. */
-.metric-chart-body--aside { display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
-/* The chart grows to the aside's height instead of leaving a gap under it. */
-.metric-chart-body--aside .metric-chart-area { height: auto !important; min-height: 300px; }
-.metric-chart-aside {
+/* Overview — KPI cards over a multi-series line chart (OverviewChart.tsx,
+   21st.dev @cnippet-dev/cnippet-chart line-with-legend), with targets
+   and the forecast beside the chart. */
+.ov-panel {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+  min-width: 0;
+}
+.ov-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border-bottom: 1px solid var(--border-color); }
+.ov-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: none;
+  border-left: 1px solid var(--border-color);
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  color: var(--charcoal);
+}
+.ov-kpi:first-child { border-left: none; }
+.ov-kpi--toggle { cursor: pointer; transition: background 0.15s ease, opacity 0.15s ease; }
+.ov-kpi--toggle:hover { background: var(--card-bg-hover); }
+.ov-kpi--toggle.is-off { opacity: 0.45; }
+.ov-kpi--toggle.is-off .ov-key { background: none !important; border-top-color: var(--charcoal-light) !important; }
+.ov-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ov-kpi-label { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--charcoal-mid); }
+/* Colour key showing the series' line style: solid, dashed or dotted. */
+.ov-key { display: inline-block; width: 16px; height: 0; border-top: 2.5px solid var(--key-color); border-radius: 2px; }
+.ov-key[data-dash="dashed"] { border-top-style: dashed; }
+.ov-key[data-dash="dotted"] { border-top-style: dotted; border-top-width: 3px; }
+.ov-kpi-value { font-size: 22px; font-weight: 800; line-height: 1.2; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.ov-kpi-hint { font-size: 11px; color: var(--charcoal-light); }
+.ov-body { min-width: 0; }
+.ov-body--aside { display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
+.ov-chart { min-width: 0; padding: 18px 16px 12px 8px; }
+.ov-chart-container { aspect-ratio: auto; width: 100%; height: 340px; }
+.ov-empty { display: flex; align-items: center; justify-content: center; height: 340px; font-size: 13px; color: var(--charcoal-light); }
+.ov-aside {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2590,12 +2436,12 @@ button.dash-stat:hover { background: var(--card-bg-hover); }
   border-left: 1px solid var(--border-color);
   background: var(--bg-sidebar);
 }
-.metric-chart-aside > :last-child { flex: 1 1 auto; }
-.metric-chart-aside .an-card { padding: 14px 16px; box-shadow: none; }
-.metric-chart-aside .an-card-head { margin-bottom: 8px; }
+.ov-aside > :last-child { flex: 1 1 auto; }
+.ov-aside .an-card { padding: 14px 16px; box-shadow: none; }
+.ov-aside .an-card-head { margin-bottom: 8px; }
 @media (max-width: 1100px) {
-  .metric-chart-body--aside { grid-template-columns: minmax(0, 1fr); }
-  .metric-chart-aside { border-left: none; border-top: 1px solid var(--border-color); display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .ov-body--aside { grid-template-columns: minmax(0, 1fr); }
+  .ov-aside { border-left: none; border-top: 1px solid var(--border-color); display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 }
 
 /* True profit pieces */
@@ -2951,6 +2797,19 @@ button.dash-stat:hover { background: var(--card-bg-hover); }
 /* -- Journey History: map + timeline ------------------------- */
 .jh-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 20px; height: calc(100vh - 360px); min-height: 560px; }
 @media (max-width: 1100px) { .jh-split { grid-template-columns: 1fr; height: auto; } .jh-split .tp-card { max-height: 560px; } }
+
+/* -- Journey route: stop icons, details card, legend ---------- */
+.jm-stop { width: 100%; height: 100%; cursor: pointer; }
+.jm-stop-dot { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; background: #EA580C; border: 2.5px solid #fff; color: #fff; font-size: 11px; font-weight: 900; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+.jm-stop--long .jm-stop-dot { background: #DC2626; font-size: 14px; box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.22), 0 2px 8px rgba(0, 0, 0, 0.35); }
+.jm-stop--lost .jm-stop-dot { background: #4B5563; font-size: 15px; }
+.leaflet-tooltip.jm-card { font-size: 12px; line-height: 1.55; color: #111; padding: 8px 12px; border-radius: 10px; }
+.jm-key-ping { width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; background: #0B1F66; border: 3px solid #1D4ED8; }
+.jm-legend { position: absolute; right: 12px; bottom: 26px; z-index: 1000; display: flex; flex-wrap: wrap; gap: 12px; max-width: calc(100% - 24px); padding: 8px 12px; background: #fff; border-radius: 10px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font-size: 11px; font-weight: 700; color: #333; }
+.jm-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.jm-key-line { width: 20px; height: 5px; border-radius: 3px; background: #1D4ED8; }
+.jm-key-gap { width: 20px; height: 5px; border-radius: 3px; background: #6B7280; }
+.jm-key-dot { width: 10px; height: 10px; border-radius: 50%; }
 
 /* -- Live map: journey-so-far chip ---------------------------- */
 .map-trail-chip { position: absolute; left: 14px; bottom: 14px; z-index: 1000; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; max-width: calc(100% - 28px); padding: 9px 14px; background: var(--card-bg); border-radius: 12px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font-size: 11.5px; font-weight: 700; color: #333333; }
@@ -3364,3 +3223,103 @@ button.dash-stat:hover { background: var(--card-bg-hover); }
 .payroll-edit-selected:hover { background: #AA0000; }
 .payroll-clear-selection { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--charcoal-light); cursor: pointer; }
 .payroll-clear-selection:hover { background: var(--card-bg-hover); color: var(--charcoal); }
+
+/* Employee Database: Mon-Fri, Saturday and Sunday rates in one column */
+.rate-grid { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 3px; font-size: 12px; align-items: baseline; }
+.rate-grid span { color: var(--charcoal-light); }
+.rate-grid strong { font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-variant-numeric: tabular-nums; color: var(--charcoal); font-weight: 600; white-space: nowrap; }
+
+/* ── Alert Panel rows ── */
+.ar-card { position: relative; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 14px 16px; transition: box-shadow 0.15s, border-color 0.15s; --ar-ink: #DC2626; --ar-tint: #FDECEC; }
+.ar-card:hover { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06); }
+.ar-tone--red { --ar-ink: #DC2626; --ar-tint: #FDECEC; }
+.ar-tone--amber { --ar-ink: #D97706; --ar-tint: #FEF3E2; }
+.ar-tone--blue { --ar-ink: #4F6BED; --ar-tint: #EBEFFE; }
+.ar-tone--green { --ar-ink: #16A34A; --ar-tint: #E4F5EA; }
+.ar-tone--grey { --ar-ink: #7A7A7A; --ar-tint: #EFEFEF; }
+.ar-card--muted { opacity: 0.62; }
+.ar-card--pulse { animation: ar-pulse 2.2s ease-in-out infinite; }
+@keyframes ar-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.22); } 50% { box-shadow: 0 0 0 5px rgba(220, 38, 38, 0); } }
+.ar-row { display: flex; align-items: center; gap: 14px; }
+.ar-icon { width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: var(--ar-tint); color: var(--ar-ink); }
+.ar-icon svg { width: 18px; height: 18px; }
+.ar-text { flex: 1; min-width: 0; }
+.ar-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--charcoal); line-height: 1.3; overflow-wrap: anywhere; }
+.ar-sub { margin: 3px 0 0; font-size: 12px; color: var(--charcoal-light); line-height: 1.35; overflow-wrap: anywhere; }
+.ar-age { flex-shrink: 0; min-width: 54px; text-align: right; font-size: 11.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ar-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.ar-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 9px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--charcoal); cursor: pointer; text-decoration: none; white-space: nowrap; transition: background 0.15s, border-color 0.15s; }
+.ar-btn svg { width: 13px; height: 13px; }
+.ar-btn:hover:not(:disabled) { background: var(--card-bg-hover); border-color: #BBBBBB; }
+.ar-btn--primary { background: #111111; border-color: #111111; color: #fff; }
+.ar-btn--primary:hover:not(:disabled) { background: #2a2a2a; border-color: #2a2a2a; }
+.ar-btn--ghost { border-color: transparent; background: transparent; color: var(--charcoal-light); padding-left: 6px; padding-right: 6px; }
+.ar-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ar-x { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; border: none; background: transparent; color: var(--charcoal-light); display: none; align-items: center; justify-content: center; cursor: pointer; }
+.ar-card:hover .ar-x { display: flex; }
+.ar-x:hover { background: var(--card-bg-hover); color: var(--charcoal); }
+.ar-detail { margin: 12px 0 0 54px; padding-top: 12px; border-top: 1px dashed var(--border-color); font-size: 12px; color: var(--charcoal-light); }
+@media (max-width: 820px) {
+  .ar-row { flex-wrap: wrap; }
+  .ar-text { flex: 1 1 60%; }
+  .ar-actions { width: 100%; padding-left: 54px; flex-wrap: wrap; }
+  .ar-detail { margin-left: 0; }
+}
+
+/* ── Readability on large screens (light theme only) ──────────────
+   Same palette: white cards, charcoal text, brand red. The page sits on
+   the light grey already used for hovers so white cards stand out, the
+   secondary grey is darkened for contrast (#888 → #666, ~5.7:1 on
+   white), and cards/tables get a little more definition. */
+:root:not([data-theme="dark"]) {
+  --page-bg:        #F3F3F4;
+  --charcoal-light: #666666;
+  --text-muted:     #666666;
+  --border-color:   #D9D9DC;
+}
+:root:not([data-theme="dark"]) body { background-color: var(--page-bg); }
+:root:not([data-theme="dark"]) .glass-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+:root:not([data-theme="dark"]) .data-table th {
+  background: #F7F7F8;
+  font-weight: 700;
+}
+:root:not([data-theme="dark"]) .data-table td { border-bottom-color: rgba(0, 0, 0, 0.07); }
+@media (min-width: 1600px) {
+  .data-table td { font-size: 14px; }
+  .data-table th { font-size: 12.5px; }
+  .ml-sub { font-size: 12px; }
+}
+
+/* ── Sidebar buttons that read as buttons (light theme) ───────────
+   Every row stays white inside, with no red fill or red outline: it is
+   lifted off the sidebar by a soft light-red shadow around its corners,
+   a little deeper on hover and deepest on the page you are on (which
+   also gets bold text and a red icon). */
+:root:not([data-theme="dark"]) .nav-item,
+:root:not([data-theme="dark"]) .nav-item.active,
+:root:not([data-theme="dark"]) .nav-item.active:hover {
+  background: #FFFFFF;
+  border: 1px solid transparent;
+  color: var(--charcoal);
+}
+:root:not([data-theme="dark"]) .nav-item {
+  box-shadow: 0 0 7px rgba(255, 90, 90, 0.20);
+  transition: color 0.15s ease-out, box-shadow 0.2s ease-out;
+}
+:root:not([data-theme="dark"]) .nav-item .nav-icon { color: var(--charcoal-mid); }
+:root:not([data-theme="dark"]) .nav-item:hover:not(.active) {
+  background: #FFFFFF;
+  /* replaces the older breathing red outline */
+  animation: none;
+  box-shadow: 0 0 12px rgba(255, 90, 90, 0.34);
+}
+:root:not([data-theme="dark"]) .nav-item.active,
+:root:not([data-theme="dark"]) .nav-item.active:hover {
+  font-weight: 700;
+  box-shadow: 0 0 0 1px rgba(255, 90, 90, 0.18), 0 0 16px rgba(255, 90, 90, 0.48);
+}
+:root:not([data-theme="dark"]) .nav-item.active .nav-icon { color: var(--brand-red); }
+:root:not([data-theme="dark"]) .nav-item .nav-dot,
+:root:not([data-theme="dark"]) .nav-item .nav-count-badge { box-shadow: 0 0 0 2px #FFFFFF; }

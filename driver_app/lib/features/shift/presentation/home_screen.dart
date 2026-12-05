@@ -1,6 +1,8 @@
 import '../../dispatch/assigned_load_banner.dart';
 import '../../dispatch/proof_capture.dart';
 import '../../dispatch/load_history_screen.dart';
+import '../../dispatch/my_loads_screen.dart';
+import '../../dispatch/dispatch_provider.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -20,6 +22,7 @@ import 'shift_provider.dart';
 import 'walkaround_check_screen.dart';
 import 'walkaround_history_screen.dart';
 import 'asset_picker.dart';
+import 'night_out.dart';
 import '../../holidays/presentation/holiday_screen.dart';
 import '../../rota/presentation/rota_screen.dart';
 import '../../../core/network/supabase_service.dart';
@@ -686,8 +689,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
   }
 
   /// A single accidental tap on the app-bar logout icon used to end the
-  /// session immediately with no way back short of re-entering Company
-  /// Code + Driver ID + 6-digit PIN — this confirms first, matching the
+  /// session immediately with no way back short of signing in again
+  /// with a new e-mail code — this confirms first, matching the
   /// same dialog pattern already used for SOS below.
   void _handleLogoutAction(BuildContext context) {
     final theme = Theme.of(context);
@@ -716,7 +719,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
             ],
           ),
           content: const Text(
-            'Are you sure you want to log out? You\'ll need your Company Code, Driver ID, and PIN to sign back in.',
+            'Are you sure you want to log out? To sign back in we\'ll e-mail you a new code.',
             style: TextStyle(fontSize: 14, height: 1.4),
           ),
           actions: [
@@ -1401,7 +1404,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
             // Loads & proof of delivery is a plan feature (migration 067);
             // when the plan doesn't include it those two actions aren't shown.
             final hasLoads = hasFeature(ref.read(entitlementsProvider).valueOrNull, 'loads_pod');
+            // What the office has attached to this driver, so it can be checked without waiting for a notification.
+            final dispatchNow = ref.read(dispatchProvider);
+            final myLoadsSubtitle = dispatchNow.assigned.isNotEmpty
+                ? '${dispatchNow.assigned.length} load${dispatchNow.assigned.length == 1 ? '' : 's'} assigned to you — tap to review'
+                : dispatchNow.inProgress.isNotEmpty
+                    ? 'Load in progress: ${dispatchNow.inProgress.first.vrid}'
+                    : 'See any load the office has attached to you';
             final startCheckDone = state.completedWalkarounds.contains('start_of_shift');
+            // Loads stay locked until the safety check is in.
+            final startCheckMissing = isFieldRole && isClockedIn && state.walkaroundsKnown && !startCheckDone;
             final loadReference = state.loadReference;
             final loadDeliveredAt = state.loadDeliveredAt;
             final attachLoadSubtitle = !isClockedIn
@@ -1420,22 +1432,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                         : 'Delivered at ${DateFormat('HH:mm').format(loadDeliveredAt.toLocal())}';
 
             final nightOutStatus = activeShift?.nightOutStatus;
-            final canRequestNightOut = isClockedIn && (nightOutStatus == 'none' || nightOutStatus == null);
+            final canRequestNightOut = isClockedIn;
             final nightOutSubtitle = !isClockedIn
-                ? 'Clock in to request'
-                : switch (nightOutStatus) {
-                    'pending' => 'Already requested — awaiting review',
-                    'approved' => 'Approved for this shift',
-                    'rejected' => 'Request was declined',
-                    _ => 'Away from home tonight',
-                  };
+                ? 'Clock in first'
+                : nightOutStatus == 'approved'
+                    ? 'Approved. Pause your time and rest'
+                    : 'Pause your time and start your rest';
 
             final vehicleRows = <Widget>[
                   if (isFieldRole && isClockedIn && !startCheckDone)
                     buildActionRow(
                       icon: Icons.fact_check_outlined,
                       title: 'Complete Walk-Around Check',
-                      subtitle: 'Not done for this shift yet — complete it now',
+                      subtitle: 'Required — finish it to unlock loads and clock-out',
                       onSelect: () => _startWalkAroundDuringShift(hubContext),
                     ),
                   if (isFieldRole)
@@ -1464,18 +1473,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                   ),
             ];
             final loadRows = <Widget>[
+                  if (isFieldRole && hasLoads)
+                    buildActionRow(
+                      icon: Icons.assignment_outlined,
+                      title: 'My Loads',
+                      subtitle: myLoadsSubtitle,
+                      onSelect: () => Navigator.of(hubContext).push(MaterialPageRoute(builder: (_) => const MyLoadsScreen())),
+                    ),
                   if (isFieldRole && hasLoads) ...[
                     buildActionRow(
                       icon: Icons.inventory_2_outlined,
                       title: 'Attach Load',
-                      subtitle: attachLoadSubtitle,
-                      onSelect: isClockedIn ? () => _handleAttachLoadAction(hubContext) : null,
+                      subtitle: startCheckMissing ? 'Complete your safety check first' : attachLoadSubtitle,
+                      onSelect: isClockedIn && !startCheckMissing ? () => _handleAttachLoadAction(hubContext) : null,
                     ),
                     buildActionRow(
                       icon: Icons.task_alt,
                       title: 'Confirm Delivery',
-                      subtitle: deliverySubtitle,
-                      onSelect: isClockedIn && loadReference != null && loadDeliveredAt == null
+                      subtitle: startCheckMissing ? 'Complete your safety check first' : deliverySubtitle,
+                      onSelect: isClockedIn && !startCheckMissing && loadReference != null && loadDeliveredAt == null
                           ? () => _handleConfirmDeliveryAction(hubContext)
                           : null,
                     ),
@@ -1522,20 +1538,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                   if (_allowNightOutRequests)
                     buildActionRow(
                       icon: Icons.bedtime_outlined,
-                      title: 'Request Night Out',
+                      title: 'Night Out',
                       subtitle: nightOutSubtitle,
                       onSelect: canRequestNightOut
-                          ? () async {
-                              final messenger = ScaffoldMessenger.of(hubContext);
-                              final success = await ref.read(shiftProvider.notifier).requestNightOut();
-                              if (success) {
-                                messenger.showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Night Out request submitted.'),
-                                    backgroundColor: Color(0xFF333333),
-                                  ),
-                                );
-                              }
+                          ? () {
+                              Navigator.of(hubContext).pop();
+                              _handleNightOut(this.context);
                             }
                           : null,
                     ),
@@ -1702,7 +1710,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        "Select the tractor and/or trailer you're taking out today, or skip and assign later.",
+                        "Select the tractor and/or trailer you're taking out today. Your shift starts with the safety check, which must be completed with its photos and your signature.",
                         style: TextStyle(fontSize: 12.5, color: isDark ? Colors.white60 : Colors.black54),
                       ),
                       const SizedBox(height: 16),
@@ -1755,21 +1763,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                         ),
                         const SizedBox(height: 18),
                         ElevatedButton(
-                          // A tractor must be picked before clocking in —
-                          // you can't walk around a vehicle nobody
-                          // selected. Trailer stays optional; the
-                          // walk-around screen itself is what states
-                          // plainly whether one's coupled.
-                          onPressed: selectedTractor == null
-                              ? null
-                              : () {
-                                  Navigator.pop(sheetContext);
-                                  _startWalkAroundThenClockIn(
-                                    context,
-                                    tractor: selectedTractor!,
-                                    trailer: selectedTrailer,
-                                  );
-                                },
+                          // A tractor is optional at clock-in: if none is picked
+                          // here the walk-around check asks for it, and the unit
+                          // chosen there is added to the shift when it is submitted.
+                          onPressed: () {
+                            Navigator.pop(sheetContext);
+                            _startWalkAroundThenClockIn(
+                              context,
+                              tractor: selectedTractor,
+                              trailer: selectedTrailer,
+                            );
+                          },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFFCC0000),
                             disabledBackgroundColor: isDark ? Colors.white12 : Colors.black12,
@@ -1779,34 +1783,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                           ),
                           child: const Text('START WALK-AROUND CHECK', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.3, fontSize: 12.5)),
                         ),
-                        const SizedBox(height: 8),
-                        // Skipping is allowed for when something goes wrong
-                        // on the day — the check then shows as missing in
-                        // the admin panel and can still be done from Quick
-                        // Actions during the shift.
-                        OutlinedButton(
-                          onPressed: selectedTractor == null
-                              ? null
-                              : () {
-                                  Navigator.pop(sheetContext);
-                                  _clockInSkippingWalkAround(
-                                    context,
-                                    tractor: selectedTractor!,
-                                    trailer: selectedTrailer,
-                                  );
-                                },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: isDark ? Colors.white70 : Colors.black87,
-                            side: BorderSide(color: isDark ? Colors.white24 : Colors.black26),
-                            minimumSize: const Size(double.infinity, 46),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: const Text('SKIP CHECK & CLOCK IN', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3, fontSize: 12.5)),
-                        ),
                         if (selectedTractor == null) ...[
                           const SizedBox(height: 8),
                           Text(
-                            'Select a tractor to continue.',
+                            'No vehicle selected: you will pick it in the safety check.',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: isDark ? Colors.white38 : Colors.black38),
                           ),
@@ -1824,14 +1804,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
   }
 
   /// Starting the safety check IS clocking in: the shift begins the moment
-  /// the check opens (so the time spent on the check counts), and the
-  /// check is then done against that live shift. Backing out of the check
-  /// leaves the driver clocked in with the check still to do — the same
-  /// state as skipping it — and it shows as missing in the admin panel
-  /// until it's completed.
+  /// the check opens (so the time spent on the check counts). If the driver
+  /// leaves it unfinished, loads and clock-out stay locked until it is done.
   Future<void> _startWalkAroundThenClockIn(
     BuildContext context, {
-    required Map<String, dynamic> tractor,
+    Map<String, dynamic>? tractor,
     Map<String, dynamic>? trailer,
   }) async {
     final driverId = SupabaseService.currentDriverId;
@@ -1839,7 +1816,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
     if (driverId == null || organizationId == null) return;
     final notifier = ref.read(shiftProvider.notifier);
     await notifier.clockIn(
-      vehicleId: tractor['id'] as String,
+      vehicleId: tractor?['id'] as String?,
       trailerId: trailer?['id'] as String?,
       customTrailerNumber: isCustomTrailer(trailer) ? trailer!['vehicle_number'] as String? : null,
     );
@@ -1848,33 +1825,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
     await _startWalkAroundDuringShift(context);
   }
 
-  /// Clock-in with the chosen vehicle but without the start-of-shift
-  /// check — it stays open as a Quick Actions item for the shift and shows
-  /// as missing in the admin panel until it's done.
-  Future<void> _clockInSkippingWalkAround(
-    BuildContext context, {
-    required Map<String, dynamic> tractor,
-    Map<String, dynamic>? trailer,
-  }) async {
-    final messenger = ScaffoldMessenger.of(context);
-    await ref.read(shiftProvider.notifier).clockIn(
-          vehicleId: tractor['id'] as String,
-          trailerId: trailer?['id'] as String?,
-          customTrailerNumber: isCustomTrailer(trailer) ? trailer!['vehicle_number'] as String? : null,
-        );
-    if (ref.read(shiftProvider).activeShift == null) return;
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Clocked in. Your walk-around check is still to do — find it in Quick Actions.', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: Color(0xFF333333),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  /// A start-of-shift check the driver skipped at clock-in, done later
-  /// from Quick Actions. The shift already exists, so it's linked on
-  /// insert rather than backfilled.
+  /// The start-of-shift check against the live shift: opened straight after
+  /// clock-in, and again from the home screen if it was left unfinished.
+  /// The shift already exists, so it's linked on insert.
   Future<void> _startWalkAroundDuringShift(BuildContext context) async {
     final driverId = SupabaseService.currentDriverId;
     final activeShift = ref.read(shiftProvider).activeShift;
@@ -1914,6 +1867,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
         driverId: driverId,
         organizationId: organizationId,
         checkType: 'start_of_shift',
+        driverName: ref.read(authProvider).driver?['full_name'] as String?,
         vehicleId: resolvedTractor['id'] as String,
         vehicleNumber: resolvedTractor['vehicle_number'] as String,
         trailerId: trailer?['id'] as String?,
@@ -1922,6 +1876,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
         onComplete: (checkId, checkedTrailer) async {
           final notifier = ref.read(shiftProvider.notifier);
           notifier.markWalkaroundCompleted('start_of_shift');
+          // The tractor chosen in the check becomes the shift's tractor when the
+          // driver clocked in without one (or checked a different one).
+          if (ref.read(shiftProvider).activeShift?.vehicleId != resolvedTractor['id']) {
+            await notifier.updateCoupling(vehicleId: resolvedTractor['id'] as String);
+          }
           await _syncShiftTrailer(checkedTrailer);
           messenger.showSnackBar(
             const SnackBar(
@@ -1970,36 +1929,125 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
     ));
   }
 
-  /// Clock-out entry point. Every employee chooses the end-of-shift
-  /// inspection or to skip it (the skipped check then shows as missing
-  /// in the admin panel).
-  Future<void> _handleClockOut(BuildContext context) async {
-    if (!requiresFieldChecks(ref.read(authProvider).driver) ||
-        ref.read(shiftProvider).completedWalkarounds.contains('end_of_shift')) {
-      await ref.read(shiftProvider.notifier).clockOut();
+  /// Night out: choose the rest, and paid time stops at that moment. The end of
+  /// the day still needs its inspection, so that opens straight away and the
+  /// rest is recorded from the moment of the tap once it is submitted.
+  Future<void> _handleNightOut(BuildContext context) async {
+    final notifier = ref.read(shiftProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) => messenger.showSnackBar(
+          SnackBar(content: Text(text, style: const TextStyle(fontWeight: FontWeight.bold)), backgroundColor: const Color(0xFF111111), behavior: SnackBarBehavior.floating),
+        );
+    final shift = ref.read(shiftProvider).activeShift;
+    if (shift == null) return;
+    if (DateTime.now().difference(shift.startTime) < const Duration(minutes: 10)) {
+      say('A night out can start once your shift is at least 10 minutes long.');
       return;
     }
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final choice = await showDialog<String>(
+    final fieldChecks = requiresFieldChecks(ref.read(authProvider).driver);
+    if (fieldChecks) {
+      if (!ref.read(shiftProvider).walkaroundsKnown) await notifier.refreshShiftChecklist();
+      final checks = ref.read(shiftProvider);
+      if (checks.walkaroundsKnown && !checks.completedWalkarounds.contains('start_of_shift')) {
+        say('Complete your safety check first, then start your night out.');
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    final hours = await showNightOutSheet(context);
+    if (hours == null || !context.mounted) return;
+    final tappedAt = DateTime.now();
+
+    Future<void> startRest() async {
+      if (await notifier.startNightOut(hours, tappedAt)) {
+        if (mounted) await _openRestWindow(this.context);
+      } else {
+        say(ref.read(shiftProvider).errorMessage ?? 'Your night out has not started.');
+      }
+    }
+
+    if (!fieldChecks || ref.read(shiftProvider).completedWalkarounds.contains('end_of_shift')) {
+      await startRest();
+      return;
+    }
+    say('Finish the end-of-shift inspection. Your time is paused from ${DateFormat('HH:mm').format(tappedAt)} once you submit it.');
+    await _startWalkAroundThenClockOut(context, afterCheck: startRest);
+  }
+
+  Future<void> _openRestWindow(BuildContext context) async {
+    if (await showNightRestScreen(context) && mounted) await _startNewDay(this.context);
+  }
+
+  /// Clock in. After a night out this ends the rest and starts the new day.
+  Future<void> _startNewDay(BuildContext context) async {
+    if (!await _confirmStartDuringRest(context) || !context.mounted) return;
+    if (requiresFieldChecks(ref.read(authProvider).driver)) {
+      _handleClockInVehicleSelection(context);
+    } else {
+      await ref.read(shiftProvider.notifier).clockIn();
+    }
+  }
+
+  /// Starting a new day before the rest is over is allowed, but never by accident.
+  Future<bool> _confirmStartDuringRest(BuildContext context) async {
+    final rest = ref.read(nightRestProvider).asData?.value;
+    if (rest == null || !rest.isRunning) return true;
+    final proceed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-        title: const Text('End-of-shift inspection', style: TextStyle(fontWeight: FontWeight.w900)),
-        content: const Text('Complete the vehicle inspection before clocking out. You can skip it if something prevents you — it will be flagged for your manager.'),
+        title: const Text('Your rest is not over', style: TextStyle(fontWeight: FontWeight.w900)),
+        content: Text('You can start your new day from ${DateFormat('EEE d MMM, HH:mm').format(rest.until)}. Starting now is recorded as a shortened rest.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(dialogContext, 'skip'), child: const Text('Skip & clock out')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Start early')),
           ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, 'inspect'),
+            onPressed: () => Navigator.pop(dialogContext, false),
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFCC0000), foregroundColor: Colors.white),
-            child: const Text('Start inspection', style: TextStyle(fontWeight: FontWeight.w800)),
+            child: const Text('Keep resting', style: TextStyle(fontWeight: FontWeight.w800)),
           ),
         ],
       ),
     );
-    if (!context.mounted || choice == null) return;
-    if (choice == 'skip') {
-      await ref.read(shiftProvider.notifier).clockOut();
+    return proceed == true;
+  }
+
+  /// Clock-out entry point. Neither the safety check nor the end-of-shift
+  /// inspection can be skipped: the shift only ends once both are submitted.
+  Future<void> _handleClockOut(BuildContext context) async {
+    final notifier = ref.read(shiftProvider.notifier);
+    if (!requiresFieldChecks(ref.read(authProvider).driver)) {
+      await notifier.clockOut();
+      return;
+    }
+    if (!ref.read(shiftProvider).walkaroundsKnown) await notifier.refreshShiftChecklist();
+    if (!context.mounted) return;
+    final shiftState = ref.read(shiftProvider);
+    final startMissing = shiftState.walkaroundsKnown && !shiftState.completedWalkarounds.contains('start_of_shift');
+    if (!startMissing && shiftState.completedWalkarounds.contains('end_of_shift')) {
+      await notifier.clockOut();
+      return;
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        title: Text(startMissing ? 'Safety check required' : 'End-of-shift inspection required', style: const TextStyle(fontWeight: FontWeight.w900)),
+        content: Text(startMissing
+            ? "Your safety check for this shift isn't finished. Complete it first, then the end-of-shift inspection."
+            : 'Complete the inspection, with all photos and your signature, before clocking out.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFCC0000), foregroundColor: Colors.white),
+            child: Text(startMissing ? 'Start safety check' : 'Start inspection', style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || proceed != true) return;
+    if (startMissing) {
+      await _startWalkAroundDuringShift(context);
     } else {
       await _startWalkAroundThenClockOut(context);
     }
@@ -2011,7 +2059,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
   /// requires a real vehicle) — rare, since clock-in now requires one,
   /// but the best-effort vehicle_id write at clock-in can still fail
   /// silently, and this is the safety net for that case.
-  Future<void> _startWalkAroundThenClockOut(BuildContext context) async {
+  Future<void> _startWalkAroundThenClockOut(BuildContext context, {Future<void> Function()? afterCheck}) async {
     final driverId = SupabaseService.currentDriverId;
     final activeShift = ref.read(shiftProvider).activeShift;
     final organizationId = ref.read(authProvider).driver?['organization_id'] as String?;
@@ -2052,6 +2100,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
         driverId: driverId,
         organizationId: organizationId,
         checkType: 'end_of_shift',
+        driverName: ref.read(authProvider).driver?['full_name'] as String?,
         vehicleId: resolvedTractor['id'] as String,
         vehicleNumber: resolvedTractor['vehicle_number'] as String,
         trailerId: trailer?['id'] as String?,
@@ -2063,6 +2112,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
           // recorded on the check (duration_seconds) for the office.
           await _syncShiftTrailer(checkedTrailer);
           ref.read(shiftProvider.notifier).markWalkaroundCompleted('end_of_shift');
+          if (afterCheck != null) {
+            await afterCheck();
+            return;
+          }
           messenger.showSnackBar(
             const SnackBar(
               content: Text('Inspection complete. Tap Clock Out when you are ready to finish your shift.', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -3320,6 +3373,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(shiftProvider);
+    final resting = state.activeShift == null && ref.watch(nightRestProvider).asData?.value != null;
     // Start loading the company's plan features as soon as the home screen
     // shows, so the Quick Actions menu already knows what to offer.
     ref.watch(entitlementsProvider);
@@ -3869,6 +3923,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                     // (Quick Actions -> Request Night Out), not a
                     // standalone button in this panel.
 
+                    if (_allowNightOutRequests) ...[
+                      OutlinedButton.icon(
+                        onPressed: state.isLoading ? null : () => _handleNightOut(context),
+                        icon: const Icon(Icons.bedtime_rounded, size: 20),
+                        label: Text('NIGHT OUT  ·  PAUSE & REST', style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 0.5)),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: const Color(0xFF111A3D),
+                          foregroundColor: Colors.white,
+                          side: BorderSide.none,
+                          minimumSize: const Size(double.infinity, 44),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    // An unfinished safety check takes the Clock Out button's place.
+                    if (requiresFieldChecks(ref.read(authProvider).driver) &&
+                        state.walkaroundsKnown &&
+                        !state.completedWalkarounds.contains('start_of_shift'))
+                      ElevatedButton.icon(
+                        onPressed: state.isLoading ? null : () => _startWalkAroundDuringShift(context),
+                        icon: const Icon(Icons.fact_check_outlined, size: 22),
+                        label: Text('COMPLETE SAFETY CHECK', style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.5)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFCC0000),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(double.infinity, 46),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          elevation: 0,
+                        ),
+                      )
+                    else
                     // Clock Out Button (Dynamically enabled/disabled based on geofence)
                     ElevatedButton(
                       onPressed: (state.isLoading || !state.isNearDepot || state.pendingAction != null)
@@ -3935,12 +4021,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                     ],
                   ] else ...[
                     // ── Inactive Shift Controls (Clock In Only) ──
+                    NightRestCard(onOpen: () => _openRestWindow(context)),
+                    // A driver ending a night out is wherever the truck was parked,
+                    // so the new day can start away from a depot.
                     ElevatedButton(
-                      onPressed: (state.isLoading || !state.isNearDepot || state.pendingAction != null)
+                      onPressed: (state.isLoading || !(state.isNearDepot || resting) || state.pendingAction != null)
                           ? null
-                          : () => requiresFieldChecks(ref.read(authProvider).driver)
-                              ? _handleClockInVehicleSelection(context)
-                              : ref.read(shiftProvider.notifier).clockIn(),
+                          : () => _startNewDay(context),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFFCC0000),
                         disabledBackgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
@@ -3967,7 +4054,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                                 const Icon(Icons.play_arrow_rounded, size: 22),
                                 const SizedBox(width: 8),
                                 Text(
-                                  'CLOCK IN TO SHIFT',
+                                  resting ? 'END NIGHT OUT · START NEW DAY' : 'CLOCK IN TO SHIFT',
                                   style: GoogleFonts.outfit(
                                     fontWeight: FontWeight.w900,
                                     fontSize: 14,
@@ -3977,7 +4064,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                               ],
                             ),
                     ),
-                    if (!state.isNearDepot) ...[
+                    if (!state.isNearDepot && !resting) ...[
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,

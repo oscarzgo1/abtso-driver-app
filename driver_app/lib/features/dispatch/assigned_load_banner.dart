@@ -159,7 +159,7 @@ Future<(int, CargoInput)?> _askCoupling(BuildContext context, {required String t
 
 /// The review sheet: assigned details prefilled and read-only, with the
 /// primary Accept & Couple Trailer action and a quiet manual-entry link.
-void showDispatchLoadSheet(BuildContext context, WidgetRef ref, DispatchLoad load, {required VoidCallback onManualEntry}) {
+void showDispatchLoadSheet(BuildContext context, WidgetRef ref, DispatchLoad load, {VoidCallback? onManualEntry}) {
   final fmt = DateFormat('EEE d MMM, HH:mm');
   bool busy = false;
   String? error;
@@ -335,7 +335,7 @@ void showDispatchLoadSheet(BuildContext context, WidgetRef ref, DispatchLoad loa
                         ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
                         : Text(isAssigned ? 'Accept & Couple Trailer' : 'Finish load', style: const TextStyle(fontWeight: FontWeight.w800)),
                   ),
-                  if (isAssigned)
+                  if (isAssigned && onManualEntry != null)
                     TextButton(
                       onPressed: busy
                           ? null

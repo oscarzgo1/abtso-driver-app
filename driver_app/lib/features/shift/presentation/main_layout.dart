@@ -1910,184 +1910,6 @@ class _SettingsTabState extends ConsumerState<SettingsTab> with WidgetsBindingOb
     await Geolocator.openAppSettings();
   }
 
-  Future<void> _openChangePinModal(BuildContext context, String driverUuid) async {
-    final pinController = TextEditingController();
-    String? localError;
-    bool isSaving = false;
-
-    await showDialog(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (context, setModalState) => Dialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Change PIN',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF1C1C1E),
-                      ),
-                    ),
-                    InkWell(
-                      onTap: () => Navigator.pop(dialogCtx),
-                      child: const Icon(Icons.close, size: 20, color: Color(0xFF8E8E93)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Enter a new 6-digit PIN for your driver account.',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF8E8E93)),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: pinController,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  obscureText: true,
-                  autofocus: true,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 4,
-                    color: Color(0xFF1C1C1E),
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'New 6-digit PIN',
-                    hintStyle: const TextStyle(
-                      letterSpacing: 0,
-                      fontSize: 13,
-                      fontWeight: FontWeight.normal,
-                      color: Color(0xFFC7C7CC),
-                    ),
-                    counterText: '',
-                    filled: true,
-                    fillColor: const Color(0xFFF2F2F7),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE5E5EA)),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFF1C1C1E), width: 1.5),
-                    ),
-                  ),
-                ),
-                if (localError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    localError!,
-                    style: const TextStyle(color: Color(0xFFFF3B30), fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                ],
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Color(0xFFE5E5EA)),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        child: const Text(
-                          'Cancel',
-                          style: TextStyle(color: Color(0xFF8E8E93), fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: isSaving
-                            ? null
-                            : () async {
-                                final pinVal = pinController.text.trim();
-                                if (pinVal.length != 6 || int.tryParse(pinVal) == null) {
-                                  setModalState(() {
-                                    localError = 'Please enter a valid 6-digit PIN';
-                                  });
-                                  return;
-                                }
-
-                                setModalState(() {
-                                  isSaving = true;
-                                  localError = null;
-                                });
-
-                                final messenger = ScaffoldMessenger.of(context);
-                                final navigator = Navigator.of(dialogCtx);
-
-                                final res = await SupabaseService.updateDriverPin(
-                                  driverIdOrUuid: driverUuid,
-                                  newPin: pinVal,
-                                );
-
-                                if (!mounted) return;
-
-                                if (res['success'] == true) {
-                                  navigator.pop();
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: const Text(
-                                        'PIN updated successfully.',
-                                        style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
-                                      ),
-                                      backgroundColor: const Color(0xFF1C1C1E),
-                                      behavior: SnackBarBehavior.floating,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                      duration: const Duration(seconds: 3),
-                                    ),
-                                  );
-                                } else {
-                                  setModalState(() {
-                                    isSaving = false;
-                                    localError = res['error'] ?? 'Failed to update PIN.';
-                                  });
-                                }
-                              },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF1C1C1E),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          elevation: 0,
-                        ),
-                        child: isSaving
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Text(
-                                'Save PIN',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   /// Same "did you mean that?" gate as the app-bar logout icon on Home —
   /// this row is styled red/destructive, but previously fired on the very
   /// first tap with no way back short of re-entering full credentials.
@@ -2105,7 +1927,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> with WidgetsBindingOb
             ],
           ),
           content: const Text(
-            'Are you sure you want to log out? You\'ll need your Company Code, Driver ID, and PIN to sign back in.',
+            'Are you sure you want to log out? To sign back in we\'ll e-mail you a new code.',
             style: TextStyle(fontSize: 14, height: 1.4),
           ),
           actions: [
@@ -2152,10 +1974,6 @@ class _SettingsTabState extends ConsumerState<SettingsTab> with WidgetsBindingOb
 
   @override
   Widget build(BuildContext context) {
-    final authState = ref.watch(authProvider);
-    final driverCode = authState.driver?['driver_id'] ?? 'DRV-001';
-    final driverUuid = authState.driver?['id'] ?? driverCode;
-
     return Scaffold(
       backgroundColor: const Color(0xFFF2F2F6),
       appBar: AppBar(
@@ -2207,18 +2025,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> with WidgetsBindingOb
             ]),
             const SizedBox(height: 24),
 
-            // ── GROUP 2: SECURITY ──
-            _buildSectionHeader('SECURITY'),
-            _buildSettingsGroup([
-              _buildSettingsRow(
-                icon: Icons.lock_outline,
-                title: 'Change PIN',
-                onTap: () => _openChangePinModal(context, driverUuid),
-              ),
-            ]),
-            const SizedBox(height: 24),
-
-            // ── GROUP 3: SUPPORT ──
+            // ── GROUP 2: SUPPORT ──
             // Only ever shows a row for a number this driver's own company
             // has actually set (migration 039) — never a fixed number that
             // might belong to a different employer.

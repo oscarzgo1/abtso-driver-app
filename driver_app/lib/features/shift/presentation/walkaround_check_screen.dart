@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/network/supabase_service.dart';
+import '../../dispatch/signature_capture.dart';
 import 'asset_picker.dart';
 
 // ============================================================
@@ -23,7 +24,7 @@ import 'asset_picker.dart';
 // founder directly, not from a screenshot.
 // ============================================================
 
-enum WalkaroundFieldType { photo, checkbox, passFail, text }
+enum WalkaroundFieldType { photo, checkbox, passFail, text, signature }
 
 class WalkaroundFieldDef {
   final String key;
@@ -35,6 +36,8 @@ class WalkaroundFieldDef {
   final String? sectionTitle;
   final bool inferred;
   final bool numeric;
+  /// Becomes compulsory once the driver has written defect details.
+  final bool requiredWithDefect;
   const WalkaroundFieldDef(
     this.key,
     this.label,
@@ -43,6 +46,7 @@ class WalkaroundFieldDef {
     this.sectionTitle,
     this.inferred = false,
     this.numeric = false,
+    this.requiredWithDefect = false,
   });
 }
 
@@ -65,17 +69,12 @@ const List<WalkaroundFieldDef> kSafetyCheckTractorFields = [
   WalkaroundFieldDef('battery_condition', 'Battery condition', WalkaroundFieldType.checkbox, required: true),
   WalkaroundFieldDef('oil_level_picture', 'Oil level picture', WalkaroundFieldType.photo, required: true),
   WalkaroundFieldDef('fuel_card_last4', 'Fuel card - type last 4 digits', WalkaroundFieldType.text, required: true),
-  // All four sides of the unit are compulsory on every check.
-  WalkaroundFieldDef('outside_right', 'Outside picture - right side', WalkaroundFieldType.photo, required: true),
-  WalkaroundFieldDef('outside_front', 'Outside picture - front', WalkaroundFieldType.photo, required: true),
-  WalkaroundFieldDef('outside_left', 'Outside picture - left side', WalkaroundFieldType.photo, required: true),
-  WalkaroundFieldDef('outside_back', 'Outside picture - back', WalkaroundFieldType.photo, required: true),
 ];
 
 const List<WalkaroundFieldDef> kSafetyCheckDefectFields = [
   WalkaroundFieldDef('defect_details', 'Defect details', WalkaroundFieldType.text, sectionTitle: 'Defect report - detail any faults'),
-  WalkaroundFieldDef('defect_image_1', 'Defect image 1', WalkaroundFieldType.photo),
-  WalkaroundFieldDef('defect_image_2', 'Defect image 2', WalkaroundFieldType.photo),
+  WalkaroundFieldDef('defect_image_1', 'Defect image 1', WalkaroundFieldType.photo, requiredWithDefect: true),
+  WalkaroundFieldDef('defect_image_2', 'Defect image 2', WalkaroundFieldType.photo, requiredWithDefect: true),
 ];
 
 /// END OF SHIFT INSPECTION — matches the real screenshots exactly,
@@ -86,12 +85,11 @@ const List<WalkaroundFieldDef> kEndOfShiftFields = [
   WalkaroundFieldDef('cab_clean_tidy', 'Is the cab clean and tidy?', WalkaroundFieldType.passFail, required: true),
   WalkaroundFieldDef('no_litter_dirt', 'Are there no litter or dirt on the dashboard or floor?', WalkaroundFieldType.passFail, required: true),
   WalkaroundFieldDef('floor_mats_clean', 'Are the floor mats clean?', WalkaroundFieldType.passFail, required: true),
-  // One cab-interior and one door-pocket photo are compulsory; the second
-  // of each is optional extra evidence.
+  // Every photo box is compulsory.
   WalkaroundFieldDef('cab_interior_photo_1', 'Upload photo of cab interior', WalkaroundFieldType.photo, required: true),
-  WalkaroundFieldDef('cab_interior_photo_2', 'Additional cab interior photo', WalkaroundFieldType.photo),
+  WalkaroundFieldDef('cab_interior_photo_2', 'Additional cab interior photo', WalkaroundFieldType.photo, required: true),
   WalkaroundFieldDef('door_pocket_photo_1', 'Door pocket picture', WalkaroundFieldType.photo, required: true),
-  WalkaroundFieldDef('door_pocket_photo_2', 'Additional door pocket picture', WalkaroundFieldType.photo),
+  WalkaroundFieldDef('door_pocket_photo_2', 'Additional door pocket picture', WalkaroundFieldType.photo, required: true),
   WalkaroundFieldDef('adblue_level', 'Ad blue level', WalkaroundFieldType.photo, required: true),
   WalkaroundFieldDef('registration_plate_in_cab', 'Is there a registration plate inside the cab? Take a picture', WalkaroundFieldType.checkbox, required: true),
   WalkaroundFieldDef('fuel_card_photo', 'Photo of Fuel Card', WalkaroundFieldType.photo, required: true),
@@ -125,6 +123,9 @@ const List<WalkaroundFieldDef> kTrailerFields = [
   WalkaroundFieldDef('trailer_outside_back', 'Trailer picture - back', WalkaroundFieldType.photo, required: true),
 ];
 
+/// The driver signs every safety check and end-of-shift inspection.
+const WalkaroundFieldDef kSignatureField = WalkaroundFieldDef('driver_signature', 'Driver signature', WalkaroundFieldType.signature, required: true);
+
 // Brand palette — red, black, white and neutral greys only.
 const Color _kRed = Color(0xFFCC0000);
 const Color _kInk = Color(0xFF111111);
@@ -142,6 +143,8 @@ class WalkAroundCheckScreen extends StatefulWidget {
   final String? trailerId;
   final String? trailerNumber;
   final String? shiftId;
+  /// Pre-fills the name under the signature.
+  final String? driverName;
   /// Called after submit with the saved check id and the trailer the
   /// driver confirmed on the check (null when no trailer) — callers use
   /// it to couple that trailer to the shift.
@@ -157,6 +160,7 @@ class WalkAroundCheckScreen extends StatefulWidget {
     this.trailerId,
     this.trailerNumber,
     this.shiftId,
+    this.driverName,
     required this.onComplete,
   });
 
@@ -184,6 +188,9 @@ class _WalkAroundCheckScreenState extends State<WalkAroundCheckScreen> {
   // is already done or well underway instead of waiting to start.
   final Map<String, Future<String?>> _pendingUploads = {};
 
+  /// Name typed next to the signature.
+  String? _signerName;
+
   bool _isSubmitting = false;
   bool _isSavingDraft = false;
 
@@ -197,6 +204,7 @@ class _WalkAroundCheckScreenState extends State<WalkAroundCheckScreen> {
         if (_isStart) ...kSafetyCheckTractorFields else ...kEndOfShiftFields,
         if (_hasTrailer) ...kTrailerFields,
         if (_isStart) ...kSafetyCheckDefectFields,
+        kSignatureField,
       ];
 
   @override
@@ -234,7 +242,8 @@ class _WalkAroundCheckScreenState extends State<WalkAroundCheckScreen> {
         final key = raw['key'] as String?;
         final value = raw['value'];
         // 'pending' was a photo that hadn't finished uploading — treat as missing.
-        if (key == null || value == null || value == 'pending') continue;
+        // A signature is never carried over: the driver signs what they submit.
+        if (key == null || value == null || value == 'pending' || key == kSignatureField.key) continue;
         _values[key] = value;
         if (value is String) {
           _textControllers.putIfAbsent(key, () => TextEditingController()).text = value;
@@ -374,7 +383,11 @@ class _WalkAroundCheckScreenState extends State<WalkAroundCheckScreen> {
     return v != null;
   }
 
-  List<WalkaroundFieldDef> get _requiredFields => _fields.where((f) => f.required).toList();
+  bool get _defectReported => (_values['defect_details'] as String?)?.trim().isNotEmpty ?? false;
+
+  bool _isRequired(WalkaroundFieldDef f) => f.required || (f.requiredWithDefect && _defectReported);
+
+  List<WalkaroundFieldDef> get _requiredFields => _fields.where(_isRequired).toList();
 
   /// Only compulsory items gate Submit — optional ones can be left blank.
   bool get _allAnswered => _requiredFields.every(_isAnswered);
@@ -429,6 +442,85 @@ class _WalkAroundCheckScreenState extends State<WalkAroundCheckScreen> {
     );
   }
 
+  /// Waits for every compulsory photo upload, trying a failed one once
+  /// more. Returns the label of a photo that still isn't saved, or null.
+  Future<String?> _retryFailedUploads() async {
+    for (final field in _requiredFields) {
+      if (field.type != WalkaroundFieldType.photo) continue;
+      final upload = _pendingUploads[field.key];
+      if (upload == null || await upload != null) continue;
+      final bytes = _pendingPhotoBytes[field.key];
+      if (bytes == null) return field.label;
+      final retry = SupabaseService.uploadWalkaroundPhoto(
+        organizationId: widget.organizationId,
+        driverId: widget.driverId,
+        bytes: bytes,
+        fileName: _pendingPhotoNames[field.key] ?? '${field.key}.jpg',
+      );
+      _pendingUploads[field.key] = retry;
+      if (await retry == null) return field.label;
+    }
+    return null;
+  }
+
+  Future<void> _sign() async {
+    final parts = (_signerName ?? widget.driverName ?? '').trim().split(RegExp(r'\s+'));
+    final result = await showSignatureCapture(
+      context,
+      initialFirstName: parts.first,
+      initialLastName: parts.length > 1 ? parts.sublist(1).join(' ') : '',
+      title: 'Driver signature',
+      instructions: 'Sign to confirm your answers and photos on this check.',
+      confirmation: 'I confirm I carried out this check and the answers are true.',
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _signerName = '${result.firstName} ${result.lastName}';
+      _values[kSignatureField.key] = result.svg;
+    });
+  }
+
+  Widget _buildSignatureTile(WalkaroundFieldDef field, bool isDark, Color cardColor, Color borderColor) {
+    final svg = _values[field.key] as String?;
+    return Container(
+      decoration: BoxDecoration(color: cardColor, borderRadius: BorderRadius.circular(12), border: Border.all(color: borderColor)),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text.rich(TextSpan(children: [
+            TextSpan(text: field.label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: isDark ? Colors.white : _kInk)),
+            const TextSpan(text: ' *', style: TextStyle(color: _kRed, fontWeight: FontWeight.w800)),
+          ])),
+          if (svg != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.black12)),
+              alignment: Alignment.center,
+              child: SignaturePreview(svg: svg, height: 60),
+            ),
+            const SizedBox(height: 4),
+            Text(_signerName ?? '', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? Colors.white60 : Colors.black54)),
+          ],
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _isSubmitting ? null : _sign,
+            icon: const Icon(Icons.draw_outlined, size: 18),
+            label: Text(svg == null ? 'Sign here' : 'Sign again', style: const TextStyle(fontWeight: FontWeight.w800)),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _kRed,
+              side: const BorderSide(color: _kRed),
+              minimumSize: const Size(double.infinity, 44),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<Map<String, dynamic>> _buildItemsPayload() async {
     final items = <Map<String, dynamic>>[];
     for (final field in _fields) {
@@ -441,6 +533,7 @@ class _WalkAroundCheckScreenState extends State<WalkAroundCheckScreen> {
         'label': field.label,
         'type': field.type.name,
         'value': value,
+        if (field.type == WalkaroundFieldType.signature && value != null) 'signer': _signerName,
         if (field.sectionTitle != null) 'section': field.sectionTitle,
       });
     }
@@ -485,6 +578,15 @@ class _WalkAroundCheckScreenState extends State<WalkAroundCheckScreen> {
     if (!_allAnswered || _isSubmitting) return;
     setState(() => _isSubmitting = true);
     try {
+      // Every compulsory photo has to be on the server, not just taken.
+      final failed = await _retryFailedUploads();
+      if (!mounted) return;
+      if (failed != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Couldn't upload \"$failed\" — check your signal and tap Submit again.")),
+        );
+        return;
+      }
       final payload = await _buildItemsPayload();
       final completedAt = DateTime.now();
       final overallResult = (payload['hasDefects'] as bool) ? 'defects_found' : 'pass';
@@ -669,6 +771,8 @@ class _WalkAroundCheckScreenState extends State<WalkAroundCheckScreen> {
         return _buildPassFailTile(field, isDark, cardColor, borderColor);
       case WalkaroundFieldType.text:
         return _buildTextTile(field, isDark, cardColor, borderColor);
+      case WalkaroundFieldType.signature:
+        return _buildSignatureTile(field, isDark, cardColor, borderColor);
     }
 
     return Container(
@@ -680,7 +784,7 @@ class _WalkAroundCheckScreenState extends State<WalkAroundCheckScreen> {
             child: Text.rich(
               TextSpan(children: [
                 TextSpan(text: field.label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: isDark ? Colors.white : _kInk)),
-                if (field.required) const TextSpan(text: ' *', style: TextStyle(color: Color(0xFFCC0000), fontWeight: FontWeight.w800)),
+                if (_isRequired(field)) const TextSpan(text: ' *', style: TextStyle(color: Color(0xFFCC0000), fontWeight: FontWeight.w800)),
               ]),
             ),
           ),

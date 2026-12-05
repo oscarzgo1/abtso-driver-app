@@ -5,7 +5,7 @@ interface ButtonProps {
   href: string;
   children: ReactNode;
   variant?: "primary" | "secondary" | "ghost";
-  size?: "md" | "lg";
+  size?: "sm" | "md" | "lg";
   className?: string;
   external?: boolean;
 }
@@ -21,6 +21,7 @@ const variants: Record<NonNullable<ButtonProps["variant"]>, string> = {
 };
 
 const sizes: Record<NonNullable<ButtonProps["size"]>, string> = {
+  sm: "px-4 py-1.5 text-sm",
   md: "px-5 py-2.5 text-sm",
   lg: "px-7 py-3.5 text-base",
 };

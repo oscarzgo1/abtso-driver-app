@@ -143,7 +143,7 @@ class _WalkaroundHistoryScreenState extends State<WalkaroundHistoryScreen> {
           Text(
             done
                 ? 'Your end-of-shift inspection is done when you clock out.'
-                : 'Complete it now — a missing check is flagged to your manager.',
+                : "Complete it now — you can't clock out until it's done.",
             style: TextStyle(fontSize: 12.5, color: textMuted),
           ),
           if (!done && widget.onCompleteStartCheck != null) ...[
@@ -326,6 +326,8 @@ class _WalkaroundHistoryScreenState extends State<WalkaroundHistoryScreen> {
   static String _itemValue(Map item) {
     final value = item['value'];
     switch (item['type']) {
+      case 'signature':
+        return (value is String && value.isNotEmpty) ? 'Signed by ${item['signer'] ?? 'driver'}' : 'Not signed';
       case 'photo':
         return (value is String && value.isNotEmpty) ? 'Photo taken' : 'No photo';
       case 'checkbox':

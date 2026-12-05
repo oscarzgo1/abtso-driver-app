@@ -16,6 +16,8 @@ import 'package:tracelet/tracelet.dart' as tl;
 import '../../../core/utils/geofence_helper.dart';
 import '../data/depot_model.dart';
 import '../data/shift_model.dart';
+import 'night_out.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import '../../auth/presentation/auth_provider.dart';
 import '../../../core/network/entitlements_provider.dart';
 
@@ -83,6 +85,9 @@ class ShiftState {
   final int loadReminderMinutes;
   /// Walk-around check types fully submitted for the active shift.
   final Set<String> completedWalkarounds;
+  /// False until the server has said which checks this shift already has,
+  /// so a slow or offline start never demands a check that was done.
+  final bool walkaroundsKnown;
 
   const ShiftState({
     this.depots = const [],
@@ -102,6 +107,7 @@ class ShiftState {
     this.loadCount = 0,
     this.loadReminderMinutes = 30,
     this.completedWalkarounds = const {},
+    this.walkaroundsKnown = false,
   });
 
   ShiftState copyWith({
@@ -126,9 +132,11 @@ class ShiftState {
     int? loadCount,
     int? loadReminderMinutes,
     Set<String>? completedWalkarounds,
+    bool? walkaroundsKnown,
   }) {
     // A shift's load and checklist never outlive the shift itself.
-    final resetShiftExtras = clearActiveShift;
+    final resetShiftExtras = clearActiveShift ||
+        (activeShift != null && this.activeShift != null && activeShift.id != this.activeShift!.id);
     return ShiftState(
       depots: depots ?? this.depots,
       isLoading: isLoading ?? this.isLoading,
@@ -147,6 +155,7 @@ class ShiftState {
       loadCount: resetShiftExtras ? 0 : (loadCount ?? this.loadCount),
       loadReminderMinutes: loadReminderMinutes ?? this.loadReminderMinutes,
       completedWalkarounds: resetShiftExtras ? const {} : (completedWalkarounds ?? this.completedWalkarounds),
+      walkaroundsKnown: resetShiftExtras ? false : (walkaroundsKnown ?? this.walkaroundsKnown),
     );
   }
 }
@@ -878,6 +887,8 @@ class ShiftNotifier extends StateNotifier<ShiftState> {
   /// Start a new shift (clock-in)
   Future<void> clockIn({String? vehicleId, String? trailerId, String? customTrailerNumber}) async {
     state = state.copyWith(isLoading: true, clearErrorMessage: true);
+    NightRest.mock = null;
+    unawaited(NotificationService.cancelRestOver().catchError((_) {}));
 
     final pos = state.currentPosition;
     if (pos == null) {
@@ -1054,9 +1065,11 @@ class ShiftNotifier extends StateNotifier<ShiftState> {
     ]);
     if (state.activeShift?.id != shift.id) return;
     final load = results[0] as Map<String, dynamic>?;
-    final walkarounds = results[1] as Set<String>;
+    final walkarounds = results[1] as Set<String>?;
     state = state.copyWith(
-      completedWalkarounds: walkarounds,
+      // A failed lookup keeps what the app already knows.
+      completedWalkarounds: walkarounds == null ? null : {...state.completedWalkarounds, ...walkarounds},
+      walkaroundsKnown: walkarounds == null ? null : true,
       loadReference: load != null ? load['load_reference'] as String? : state.loadReference,
       loadDeliveredAt: load != null ? DateTime.tryParse(load['delivered_at']?.toString() ?? '') : state.loadDeliveredAt,
       currentLoadId: load != null ? load['current_load_id'] as String? : state.currentLoadId,
@@ -1292,40 +1305,47 @@ class ShiftNotifier extends StateNotifier<ShiftState> {
     }
   }
 
-  /// Driver requests Night Out during an active shift
-  Future<bool> requestNightOut() async {
+  /// Night out: the working day ends at [tappedAt] (paid time stops there), the
+  /// rest is recorded and the night out goes to the office for approval. The
+  /// next clock-in is a new day. Works anywhere, not just at a depot.
+  Future<bool> startNightOut(double restHours, DateTime tappedAt) async {
     final activeShift = state.activeShift;
     if (activeShift == null || activeShift.status != 'active') {
-      state = state.copyWith(errorMessage: 'Night Out can only be requested during an active shift.');
+      state = state.copyWith(errorMessage: 'A night out can only start during an active shift.');
       return false;
     }
 
     state = state.copyWith(isLoading: true, clearErrorMessage: true);
     try {
+      final until = tappedAt.add(Duration(minutes: (restHours * 60).round()));
       if (SupabaseService.isMockMode) {
-        state = state.copyWith(activeShift: activeShift.copyWith(nightOutStatus: 'pending'));
-        return true;
+        NightRest.mock = NightRest(startedAt: tappedAt, until: until);
+      } else {
+        final pos = state.currentPosition;
+        await SupabaseService.client.rpc('start_night_out', params: {
+          'p_shift_id': activeShift.id,
+          'p_rest_hours': restHours,
+          'p_tapped_at': tappedAt.toUtc().toIso8601String(),
+          'p_latitude': pos?.latitude,
+          'p_longitude': pos?.longitude,
+        });
       }
-
-      // 1. Direct table update on shifts row
-      await SupabaseService.client
-          .from('shifts')
-          .update({'night_out_status': 'pending'})
-          .eq('id', activeShift.id);
-
-      // 2. RPC call (optional)
+      _lastCompletedShiftId = activeShift.id;
+      state = state.copyWith(clearActiveShift: true, clearLastCompletedShift: true);
+      await _stopBackgroundTrackingService();
+      _stopGpsPingTimer();
       try {
-        await SupabaseService.client.rpc(
-          'request_night_out',
-          params: {'p_shift_id': activeShift.id},
-        );
-      } catch (_) {}
-
-      state = state.copyWith(activeShift: activeShift.copyWith(nightOutStatus: 'pending'));
+        await NotificationService.scheduleRestOver(until);
+      } catch (e) {
+        debugPrint('Could not schedule the rest reminder: $e');
+      }
       return true;
+    } on PostgrestException catch (e) {
+      state = state.copyWith(errorMessage: e.message);
+      return false;
     } catch (e) {
-      debugPrint('Error requesting Night Out: $e');
-      state = state.copyWith(errorMessage: 'Connection error while requesting Night Out.');
+      debugPrint('Error starting night out: $e');
+      state = state.copyWith(errorMessage: 'No connection. Your night out has not started: try again.');
       return false;
     } finally {
       state = state.copyWith(isLoading: false);

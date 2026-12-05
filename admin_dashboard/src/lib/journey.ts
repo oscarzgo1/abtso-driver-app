@@ -1,5 +1,5 @@
 // Journey history: turns a shift's raw GPS pings into labelled stretches —
-// Moving, Stationary (a short pause), Stopped (parked for a long time) and
+// Moving, Short stop, Long stop (reached the alert time) and
 // No signal (the phone sent nothing) — so a manager can show exactly where
 // a driver was and for how long, from clock-in onwards.
 
@@ -10,9 +10,14 @@ export interface Ping {
   lng: number;
   /** metres per second as reported by the phone, if any */
   speed: number | null;
+  /** radius of uncertainty in metres, if the phone reported one */
+  accuracy?: number | null;
   /** epoch ms */
   t: number;
 }
+
+/** A position on a segment; `synthetic` marks the closing point added at clock-out or "now". */
+export interface PathPoint { lat: number; lng: number; t: number; synthetic?: boolean }
 
 export interface Segment {
   label: JourneyLabel;
@@ -24,7 +29,7 @@ export interface Segment {
   from: { lat: number; lng: number };
   to: { lat: number; lng: number };
   /** every ping inside the stretch, for drawing */
-  path: { lat: number; lng: number }[];
+  path: PathPoint[];
 }
 
 export interface JourneyOptions {
@@ -39,6 +44,9 @@ export const DEFAULT_JOURNEY_OPTIONS: JourneyOptions = { stoppedMinutes: 15, max
 const MOVING_SPEED_MS = 1.0; // about 2 mph
 const MOVING_DISTANCE_M = 120; // more than GPS drift between two pings
 const MIN_MOVE_M = 40; // a speed reading only counts as moving when the position really changed this much
+const MAX_ACCURACY_M = 100; // a vaguer fix (cell-tower guess) can be kilometres off
+const DUPLICATE_MS = 20000; // two uploads of the same moment
+const IMPOSSIBLE_SPEED_MS = 45; // about 100 mph: no lorry does this
 
 export function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const R = 6371000;
@@ -50,15 +58,42 @@ export function haversineM(a: { lat: number; lng: number }, b: { lat: number; ln
 }
 
 /**
+ * Removes the fixes that drew false routes: vague positions, doubled uploads
+ * and single points thrown far off the road. A vague fix that could still be
+ * the last good place is kept there, so a long stop indoors isn't turned
+ * into a "no signal" gap.
+ */
+export function cleanPings(pings: Ping[]): Ping[] {
+  const out: Ping[] = [];
+  for (const raw of [...pings].sort((a, b) => a.t - b.t)) {
+    const prev = out[out.length - 1];
+    let p = raw;
+    if ((p.accuracy ?? 0) > MAX_ACCURACY_M) {
+      if (!prev || haversineM(prev, p) > p.accuracy!) continue;
+      p = { ...prev, t: p.t, speed: 0 };
+    }
+    if (prev && p.t - prev.t < DUPLICATE_MS) {
+      if (p.accuracy != null && (prev.accuracy == null || p.accuracy < prev.accuracy)) out[out.length - 1] = { ...p, t: prev.t };
+      continue;
+    }
+    out.push(p);
+  }
+  const tooFast = (a: Ping, b: Ping) => haversineM(a, b) / Math.max((b.t - a.t) / 1000, 1) > IMPOSSIBLE_SPEED_MS;
+  // A spike jumps away and straight back; a single bad leg is left alone.
+  return out.filter((p, i) => i === 0 || i === out.length - 1 || !(tooFast(out[i - 1], p) && tooFast(p, out[i + 1])));
+}
+
+/**
  * @param pings   GPS pings in time order
  * @param endAt   where the journey ends (clock-out time, or "now" for a live shift)
  */
 export function buildJourney(pings: Ping[], endAt: number, opts: JourneyOptions = DEFAULT_JOURNEY_OPTIONS): Segment[] {
-  const sorted = [...pings].sort((a, b) => a.t - b.t);
+  const sorted = cleanPings(pings);
   if (sorted.length === 0) return [];
   const maxGapMs = opts.maxGapMinutes * 60000;
 
-  type Interval = { label: 'moving' | 'still' | 'no_signal'; a: Ping; b: Ping; dist: number };
+  type End = Ping & { synthetic?: boolean };
+  type Interval = { label: 'moving' | 'still' | 'no_signal'; a: Ping; b: End; dist: number };
   const intervals: Interval[] = [];
   for (let i = 1; i < sorted.length; i++) {
     const a = sorted[i - 1];
@@ -75,28 +110,29 @@ export function buildJourney(pings: Ping[], endAt: number, opts: JourneyOptions 
   // The tail between the last ping and the end of the shift.
   const last = sorted[sorted.length - 1];
   if (endAt - last.t > maxGapMs) {
-    intervals.push({ label: 'no_signal', a: last, b: { ...last, t: endAt }, dist: 0 });
+    intervals.push({ label: 'no_signal', a: last, b: { ...last, t: endAt, synthetic: true }, dist: 0 });
   } else if (endAt > last.t) {
-    intervals.push({ label: 'still', a: last, b: { ...last, t: endAt }, dist: 0 });
+    intervals.push({ label: 'still', a: last, b: { ...last, t: endAt, synthetic: true }, dist: 0 });
   }
   if (intervals.length === 0) {
     return [{
       label: 'stationary', start: sorted[0].t, end: sorted[0].t, durationMs: 0, distanceM: 0,
-      from: sorted[0], to: sorted[0], path: [sorted[0]],
+      from: sorted[0], to: sorted[0], path: [{ lat: sorted[0].lat, lng: sorted[0].lng, t: sorted[0].t }],
     }];
   }
 
   // Merge neighbouring intervals of the same kind.
-  type Run = { label: Interval['label']; a: Ping; b: Ping; dist: number; path: { lat: number; lng: number }[] };
+  type Run = { label: Interval['label']; a: Ping; b: Ping; dist: number; path: PathPoint[] };
+  const point = (p: End): PathPoint => ({ lat: p.lat, lng: p.lng, t: p.t, synthetic: p.synthetic });
   const runs: Run[] = [];
   for (const iv of intervals) {
     const prev = runs[runs.length - 1];
     if (prev && prev.label === iv.label) {
       prev.b = iv.b;
       prev.dist += iv.dist;
-      prev.path.push({ lat: iv.b.lat, lng: iv.b.lng });
+      prev.path.push(point(iv.b));
     } else {
-      runs.push({ label: iv.label, a: iv.a, b: iv.b, dist: iv.dist, path: [{ lat: iv.a.lat, lng: iv.a.lng }, { lat: iv.b.lat, lng: iv.b.lng }] });
+      runs.push({ label: iv.label, a: iv.a, b: iv.b, dist: iv.dist, path: [point(iv.a), point(iv.b)] });
     }
   }
 
@@ -231,8 +267,8 @@ export function formatDuration(ms: number): string {
 }
 
 export const LABEL_META: Record<JourneyLabel, { text: string; color: string }> = {
-  moving: { text: 'Moving', color: '#16A34A' },
-  stationary: { text: 'Stationary', color: '#EA580C' },
-  stopped: { text: 'Stopped', color: '#DC2626' },
+  moving: { text: 'Moving', color: '#1D4ED8' },
+  stationary: { text: 'Short stop', color: '#EA580C' },
+  stopped: { text: 'Long stop', color: '#DC2626' },
   no_signal: { text: 'No signal', color: '#D99100' },
 };
