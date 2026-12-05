@@ -533,6 +533,8 @@ export default function App() {
   // Password reset / recovery
   const [resetNotice, setResetNotice] = useState<{ tone: 'info' | 'error' | 'success'; text: string } | null>(null);
   const [isSendingReset, setIsSendingReset] = useState(false);
+  /** The login card shows the "forgot password" form in place of sign-in. */
+  const [forgotMode, setForgotMode] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [accountPhone, setAccountPhone] = useState('');
@@ -3268,14 +3270,15 @@ This cannot be undone. Only continue once you are sure the request really came f
     }
   }, [isAuthenticated, settingsModalOpen, loadTeamInfo, loadEntitlements]);
 
-  /// Sends a Supabase password-reset email. The link returns the admin to this
+  /// E-mails a password-reset link from the company address. The link returns the admin to this
   /// app, where the PASSWORD_RECOVERY listener above opens the new-password screen.
-  const handleForgotPassword = async () => {
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
     setLoginError('');
     const email = loginEmail.trim();
 
     if (!email) {
-      setResetNotice({ tone: 'error', text: 'Enter your administrator email above, then select Forgot Password.' });
+      setResetNotice({ tone: 'error', text: 'Enter your administrator email.' });
       return;
     }
 
@@ -5614,10 +5617,45 @@ This cannot be undone. Only continue once you are sure the request really came f
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '18px' }}>
                 <BrandLogo transparentIcon iconSize={32} textSize={22} gap={7} fontFamily="'Plus Jakarta Sans', 'Inter', sans-serif" />
               </div>
-              <h2 className="login-title" style={{ fontSize: '20px' }}>Welcome back</h2>
-              <p className="login-subtitle">Administrator Access Only</p>
+              <h2 className="login-title" style={{ fontSize: '20px' }}>{forgotMode ? 'Reset your password' : 'Welcome back'}</h2>
+              <p className="login-subtitle">{forgotMode ? "Enter your email and we'll send you a reset link" : 'Administrator Access Only'}</p>
             </div>
 
+            {forgotMode ? (
+              <form onSubmit={handleForgotPassword}>
+                <div className="input-group">
+                  <label className="input-label" htmlFor="forgot-email">ADMINISTRATOR EMAIL</label>
+                  <div className="login-field">
+                    <span className="login-field-icon"><Mail size={16} /></span>
+                    <input
+                      id="forgot-email"
+                      type="email"
+                      className="login-input"
+                      placeholder="you@yourcompany.com"
+                      autoComplete="email"
+                      value={loginEmail}
+                      onChange={(e) => { setLoginEmail(e.target.value); setResetNotice(null); }}
+                      autoFocus
+                      required
+                    />
+                  </div>
+                </div>
+
+                {resetNotice && (
+                  <div className={`login-notice login-notice--${resetNotice.tone}`} role="status">
+                    {resetNotice.text}
+                  </div>
+                )}
+
+                <FlowButton type="submit" text={isSendingReset ? 'SENDING…' : 'SEND RESET LINK'} hoverText="SEND" className="w-full" disabled={isSendingReset} />
+
+                <div className="login-utils" style={{ marginTop: '14px', justifyContent: 'center' }}>
+                  <button type="button" className="login-forgot" onClick={() => { setForgotMode(false); setResetNotice(null); }}>
+                    Back to sign in
+                  </button>
+                </div>
+              </form>
+            ) : (<>
             <form onSubmit={handleLogin}>
               <div className="input-group">
                 <label className="input-label" htmlFor="login-email">ADMINISTRATOR EMAIL</label>
@@ -5674,10 +5712,9 @@ This cannot be undone. Only continue once you are sure the request really came f
                 <button
                   type="button"
                   className="login-forgot"
-                  onClick={handleForgotPassword}
-                  disabled={isSendingReset}
+                  onClick={() => { setForgotMode(true); setResetNotice(null); setLoginError(''); }}
                 >
-                  {isSendingReset ? 'Sending…' : 'Forgot Password?'}
+                  Forgot Password?
                 </button>
               </div>
 
@@ -5706,6 +5743,7 @@ This cannot be undone. Only continue once you are sure the request really came f
                 New to Tachyo? Request access
               </button>
             </div>
+            </>)}
 
             <div className="login-utils" style={{ marginTop: '4px', justifyContent: 'center' }}>
               <button

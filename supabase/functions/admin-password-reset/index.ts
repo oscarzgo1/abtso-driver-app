@@ -68,8 +68,10 @@ serve(async (req: Request) => {
     const url = link.properties.action_link.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
     const key = Deno.env.get("RESEND_API_KEY");
-    const from = Deno.env.get("REPORT_FROM_EMAIL");
-    if (!key || !from) return json({ error: "E-mail is not set up. Contact Tachyo support." }, 503);
+    // Always a company address: never a provider's own sender.
+    const configured = Deno.env.get("REPORT_FROM_EMAIL") ?? "";
+    const from = configured.includes("@tachyo.co.uk") ? configured : "Tachyo <noreply@tachyo.co.uk>";
+    if (!key) return json({ error: "E-mail is not set up. Contact Tachyo support." }, 503);
 
     const html = `<div style="font-family:Arial,sans-serif;color:#222;max-width:560px">
 <p style="color:#CC0000;font-weight:900;margin:0">tachyo.</p>
