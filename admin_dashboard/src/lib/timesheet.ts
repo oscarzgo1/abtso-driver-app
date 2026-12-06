@@ -132,8 +132,7 @@ export function buildTimesheet<T extends TimesheetShift>(options: {
           const resumed = duty[p.from + i + 1]?.start_time;
           if (resumed) {
             rested += Date.parse(resumed) - Date.parse(s.rest_started_at);
-            const early = s.rest_until && Date.parse(resumed) < Date.parse(s.rest_until) ? ' (started early)' : '';
-            ranges.push(`${stamp.format(new Date(s.rest_started_at))} - ${stamp.format(new Date(resumed))}${early}`);
+            ranges.push(`${stamp.format(new Date(s.rest_started_at))} - ${stamp.format(new Date(resumed))}`);
           } else {
             const until = s.rest_until ? `, new day from ${stamp.format(new Date(s.rest_until))}` : '';
             ranges.push(`${stamp.format(new Date(s.rest_started_at))} - not started again${until}`);

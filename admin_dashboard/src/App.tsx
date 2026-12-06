@@ -1773,6 +1773,26 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isAuthenticated, isMockMode, loadData]);
 
+  // The reset e-mail links to /?recovery_token=…: trade it for a recovery
+  // session here and open the "set a new password" screen.
+  useEffect(() => {
+    if (isMockMode) return;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('recovery_token');
+    if (!token) return;
+    params.delete('recovery_token');
+    const rest = params.toString();
+    window.history.replaceState({}, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
+    supabase!.auth.verifyOtp({ token_hash: token, type: 'recovery' }).then(({ error }) => {
+      if (error) {
+        setResetNotice({ tone: 'error', text: 'That reset link has expired or was already used. Request a new one.' });
+        setForgotMode(true);
+      } else {
+        setRecoveryMode(true);
+      }
+    });
+  }, [isMockMode]);
+
   // ── Supabase Auth State Change Listener ──────────────────────────
   useEffect(() => {
     if (isMockMode) return;
@@ -4940,7 +4960,7 @@ This cannot be undone. Only continue once you are sure the request really came f
           // A shift split over two pay weeks carries its rest on the second part.
           ...(() => {
             const rest = s.boundary_label?.includes('Part 1') ? undefined : restAfter(s, history.get(s.driver_id) ?? []);
-            return { restFrom: rest?.from ?? '', restPlanned: rest?.plannedUntil ?? '', restEnded: rest?.ended ?? '', restHours: rest?.hours ?? '', restEarly: rest?.early ? 'Yes' : '' };
+            return { restFrom: rest?.from ?? '', restPlanned: rest?.plannedUntil ?? '', restEnded: rest?.ended ?? '', restHours: rest?.hours ?? '' };
           })(),
           start: time(s.start_time),
           end: s.end_time ? (day(s.end_time) === day(s.start_time) ? time(s.end_time) : `${day(s.end_time)} ${time(s.end_time)}`) : 'Active',
@@ -4975,7 +4995,6 @@ This cannot be undone. Only continue once you are sure the request really came f
         { key: 'restPlanned', label: 'Rest Planned Until' },
         { key: 'restEnded', label: 'Rest Ended (Next Start)' },
         { key: 'restHours', label: 'Rest Hours', kind: 'hours' },
-        { key: 'restEarly', label: 'Started Early' },
         { key: 'rate', label: 'Rate (£)', kind: 'money' },
         { key: 'rateType', label: 'Rate Type' },
         { key: 'rateLocked', label: 'Rate Locked' },

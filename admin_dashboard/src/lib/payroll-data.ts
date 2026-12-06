@@ -87,7 +87,7 @@ export interface PayrollShiftRow {
   rest?: RestText;
 }
 
-export interface RestText { from: string; plannedUntil: string; ended: string; hours: number; early: boolean }
+export interface RestText { from: string; plannedUntil: string; ended: string; hours: number }
 
 export interface PayrollPeriod { label: string; start: string; end: string }
 

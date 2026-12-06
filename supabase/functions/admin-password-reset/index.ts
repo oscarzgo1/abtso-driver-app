@@ -61,11 +61,14 @@ serve(async (req: Request) => {
       email,
       options: { redirectTo },
     });
-    if (linkError || !link?.properties?.action_link) {
+    if (linkError || !link?.properties?.hashed_token) {
       console.warn("admin-password-reset: no link:", linkError?.message);
       return json(SENT);
     }
-    const url = link.properties.action_link.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    // The link goes straight to the panel, which trades the token for a sign-in
+    // itself. Supabase's own redirect would fall back to its Site URL whenever the
+    // panel's address isn't on its allow-list, and mail scanners can't use it up.
+    const url = `${redirectTo.replace(/\/$/, "")}/?recovery_token=${encodeURIComponent(link.properties.hashed_token)}`;
 
     const key = Deno.env.get("RESEND_API_KEY");
     // Always a company address: never a provider's own sender.

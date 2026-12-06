@@ -132,11 +132,10 @@ export function restAfter(
     plannedUntil: shift.rest_until ? stamp(shift.rest_until) : '',
     ended: next ? stamp(next) : 'Still resting',
     hours,
-    early: Boolean(next && shift.rest_until && new Date(next) < new Date(shift.rest_until)),
   };
 }
 
-export const restRange = (r: RestText) => `${r.from} - ${r.ended}${r.early ? ' (started early)' : ''}`;
+export const restRange = (r: RestText) => `${r.from} - ${r.ended}`;
 
 export async function loadApprovedHolidays(
   db: import('@supabase/supabase-js').SupabaseClient, organizationId: string,
